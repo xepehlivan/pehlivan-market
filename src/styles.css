@@ -166,3 +166,7 @@ body.driving.mobile #speedo { bottom: auto; top: calc(64px + env(safe-area-inset
 #hint .credit { display: inline; }
 body.bigmap #minimap { width: min(86vw, 74vh) !important; height: min(86vw, 74vh) !important; left: 50% !important; top: 50% !important; right: auto !important; transform: translate(-50%, -50%); z-index: 20; }
 .log b.neg { color: #ff6b6b; }
+
+#fade { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; z-index: 40; transition: opacity .2s ease-in; }
+#fade.on { opacity: 1; }
+#fade.out { transition: opacity .28s ease-out; }

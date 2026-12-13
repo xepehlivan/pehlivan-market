@@ -75,7 +75,7 @@ export class World {
     mesh.position.set(x, y, z); mesh.castShadow = opt.cast !== false; mesh.receiveShadow = true;
     (opt.parent ?? this.scene).add(mesh);
     if (opt.solid) this.colliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 });
-    if (opt.block) this.blockers.push(mesh);
+    if (opt.block) { this.blockers.push(mesh); mesh.raycast = function (this: THREE.Mesh, rc, hits) { const m = this.material as THREE.Material; const o = m.side; m.side = THREE.DoubleSide; THREE.Mesh.prototype.raycast.call(this, rc, hits); m.side = o; }; }
     if (opt.map) this.mapRects.push({ x, z, w, d, c: opt.map });
     return mesh;
   }
@@ -129,6 +129,8 @@ export class World {
     this.mapRects.push({ x: 0, z: 0, w: 28, d: 20, c: '#e9e4da' });
     const wall = mat('#f4f2ec', { roughness: .85 }), dark = mat('#40464c');
     const W = (w: number, d: number, x: number, z: number, m: THREE.Material = wall, h = H) => this.box(w, h, d, m, x, h / 2, z, { solid: true, block: true });
+    // kapı boşluklarını fiziksel olarak kapat (geçiş kapı tetikleyicisiyle olur)
+    this.colliders.push({ minX: -2, maxX: 2, minZ: 9.9, maxZ: 10.1 }, { minX: 10, maxX: 13, minZ: -10.1, maxZ: -9.9 });
     // dış duvarlar
     W(24, T, -2, -10); W(1, T, 13.5, -10); W(T, 20, -14, 0); W(T, 20, 14, 0);
     // yükleme rampası kepengi (x 10..13)

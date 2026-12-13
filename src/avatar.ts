@@ -58,6 +58,8 @@ export class Avatar {
     s.scale.set(.62 * aspect, .62, 1); s.position.y = 2.35; s.renderOrder = 20; this.plate = s; this.group.add(s);
   }
   set plateVisible(v: boolean) { if (this.plate) this.plate.visible = v; }
+  /** isim etiketi / emoji balonları (duvardan görünmesin diye bölgeye göre gizlenir) */
+  set tagsVisible(v: boolean) { for (const c of this.group.children) if (c instanceof THREE.Sprite) c.visible = v; }
   set bodyVisible(v: boolean) { this.root.visible = v; }
   showEmote(e: string) {
     if (this.emote) { this.group.remove(this.emote); this.emote.material.map?.dispose(); this.emote.material.dispose(); }
