@@ -63,3 +63,14 @@ src/styles.css        modern Türkçe arayüz
 supabase/schema.sql   üretim SQL'i
 .github/workflows/deploy.yml  GitHub Pages yayını
 ```
+
+
+## Harita verisi
+
+Mahalle (Kükürtlü / Osmangazi, Bursa; 1. Orhan Sokak çevresi ~1 km) OpenStreetMap verisinden üretildi: src/geo.json. Harita verisi © OpenStreetMap katkıcıları, ODbL lisansı altında.
+
+## Kontroller
+
+- Yürü: WASD/oklar · Koş: Shift · Kamera: sürükle (çift tık: fare kilidi), tekerlek: yakınlaştır
+- Araç: yanına git, E (mobilde Bin) · W/S gaz-fren/geri · A/D direksiyon · Boşluk el freni · E/F in
+- Kızgın müşteri: yanına git, E ile konuş, en nazik ve çözüm odaklı cevabı seç

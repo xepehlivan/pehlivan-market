@@ -628,11 +628,13 @@ function loop(now: number) {
       if (driving) { head.set(driving.x, 2.1, driving.z); if (performance.now() - camDragAt > 1500) { let dd = driving.h + Math.PI - yaw; dd = Math.atan2(Math.sin(dd), Math.cos(dd)); yaw += dd * Math.min(1, dt * 2.5); } }
       const d = driving ? (driving.id === 'ford' ? 11 : 9) : dist; want = new THREE.Vector3(P.x + Math.sin(yaw) * Math.cos(pitch) * d, 1.55 + Math.sin(pitch) * d, P.z + Math.cos(yaw) * Math.cos(pitch) * d);
       const dir = want.clone().sub(head), len = dir.length(); dir.normalize(); ray.set(head, dir); ray.far = len;
-      const hit = ray.intersectObjects(world.blockers, false)[0]; if (hit) want = head.clone().addScaledVector(dir, Math.max(.6, hit.distance - .3));
+      const hit = (driving ? ray.intersectObjects([...world.blockers, world.marketUpper], true) : ray.intersectObjects(world.blockers, false))[0]; if (hit) want = head.clone().addScaledVector(dir, Math.max(.6, hit.distance - (driving ? 1 : .3)));
       if (insideM) want.y = Math.min(want.y, 3.9);
       // binaların içine girmesin (OSM binaları)
       { const steps = Math.ceil(want.distanceTo(head) / .5); for (let i = 1; i <= steps; i++) { const q = head.clone().lerp(want, i / steps); if (world.polys.solidAt(q.x, q.y, q.z)) { want = head.clone().lerp(want, Math.max(0, (i - 1.5) / steps)); break; } } }
       want.y = Math.max(.35, want.y);
+      // araçtayken engel kamerayı yaklaştırırsa yukarı kaldır (aracın içine girmesin)
+      if (driving && want.distanceTo(head) < d * .7) { const pp = 1.15; want = new THREE.Vector3(head.x + Math.sin(yaw) * Math.cos(pp) * d, head.y + Math.sin(pp) * d, head.z + Math.cos(yaw) * Math.cos(pp) * d); }
     }
     camera.position.lerp(want, Math.min(1, dt * 10)); camLook.lerp(camMode === 'orbit' ? new THREE.Vector3(P.x, 0, P.z) : head, Math.min(1, dt * 14)); camera.lookAt(camLook);
   }
