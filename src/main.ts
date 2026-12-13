@@ -7,9 +7,10 @@ import { Audio } from './audio';
 import { Vehicle, VEH_NAMES, type VehKind } from './vehicles';
 import { missionFor, BADGES, type Mission, type Obj } from './missions';
 import { route, streetName, trafficRoads } from './route';
+import { Life } from './life';
 import { NIGHT, updateTrafficLights } from './city';
 import { custOf, activeSlots, scoreToPoints, SCENARIOS, type Scenario } from './customers';
-import { cityMapCanvas, GEO } from './city';
+import { cityMapCanvas } from './city';
 import { TASK_BY_ID, HELPS, HELP_COOLDOWN, RANKS, rankOf, keyOf, today, fmt, esc, blankPlayer, type PlayerData } from './data';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -121,9 +122,7 @@ const npcs: Npc[] = [];
 const shirts = ['#3a86ff', '#ff006e', '#8338ec', '#06d6a0', '#fb8500', '#118ab2', '#e9c46a', '#6d4c41'];
 const inside: [number, number][] = [[-4, 4], [-4, -7], [0, -7], [0, 3.8], [4, 3.8], [4, -7], [-8.4, -7], [-8.4, 3]];
 for (let i = 0; i < 3; i++) npcs.push(new Npc(i % 2 ? [...inside].reverse() : inside, { shirt: shirts[i], cap: '#333', apron: false, basket: true, skin: ['#c98f6c', '#f1c9a5', '#e9b48f'][i] }, 1.1, scene));
-const sidewalks: [number, number][][] = [];
-{ const near = GEO.roads.filter(r => r.w <= 8 && r.p.length >= 2 && r.p.some(([x, z]) => Math.hypot(x, z) < 160)); for (let i = 0; i < Math.min(12, near.length); i++) { const r = near[(i * 5) % near.length]; const off = r.w / 2 + .6; const pts = r.p.map(([x, z], j) => { const q = r.p[Math.min(j + 1, r.p.length - 1)], o = r.p[Math.max(j - 1, 0)]; let dx = q[0] - o[0], dz = q[1] - o[1]; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l; return [x - dz * off, z + dx * off] as [number, number]; }); sidewalks.push([...pts, ...pts.slice(1, -1).reverse()]); } }
-sidewalks.forEach((p, i) => { npcs.push(new Npc(p, { shirt: shirts[(i + 3) % shirts.length], cap: shirts[i % shirts.length], apron: false, skin: ['#c98f6c', '#f1c9a5', '#e9b48f', '#a8714f'][i % 4] }, 1.3 + (i % 3) * .2, scene)); });
+for (let i = 3; i < 6; i++) npcs.push(new Npc(i % 2 ? [...inside].reverse() : inside, { shirt: shirts[i + 2], cap: '#333', apron: false, basket: i % 2 === 0, skin: ['#c98f6c', '#f1c9a5', '#e9b48f', '#a8714f'][i % 4] }, .9 + i * .1, scene));
 
 // ---------- Kapı geçişi: iç / dış bölge ----------
 type Zone = 'in' | 'out';
@@ -195,6 +194,7 @@ function enterVehicle(v: Vehicle) {
   if (vehBusy(v)) { toast((v.driverName || 'Başka biri') + ' bu aracı kullanıyor'); audio.play('error'); return; }
   driving = v; v.driver = me.id; v.lastBy = me.id; v.v = 0; working = null; hero.group.visible = false; document.body.classList.add('driving');
   plateFor(v, me.name); sendVeh(v, me.id); audio.play('door'); yaw = v.h + Math.PI; pitch = .32;
+  if (!localStorage.getItem('pm_tip_ped')) { localStorage.setItem('pm_tip_ped', '1'); setTimeout(() => toast('🚶 Mahallede çok yaya var — yavaş sür, korna (H) ile uyar. 3 yayaya çarparsan polis gelir!', 4800), 4800); }
   toast('🚐 ' + VEH_NAMES[v.id] + (isTouch ? ' — ◀ ▶ direksiyon, GAZ / FREN' : ' — W/↑ gaz · S/↓ fren-geri · A/D direksiyon · Boşluk el freni · H korna · R radyo · E/F in'), 4500);
 }
 function exitVehicle(kicked = false) {
@@ -540,7 +540,7 @@ function updateTraffic(dt: number) {
     const p = a.pts; if (p.length < 2) continue; let A = p[a.seg], B = p[a.seg + 1];
     let fx = (B[0] - A[0]) * a.dir, fz = (B[1] - A[1]) * a.dir; const L = Math.hypot(fx, fz) || 1; fx /= L; fz /= L;
     const ax = a.v.x + fx * 6, az = a.v.z + fz * 6;
-    let block = Math.hypot(ax - P.x, az - P.z) < 4; if (!block) for (const o of vehicles) if (o !== a.v && Math.hypot(o.x - ax, o.z - az) < 3.5) { block = true; break; }
+    let block = Math.hypot(ax - P.x, az - P.z) < 4 || life.anyNear(ax, az, 2.2); if (!block) for (const o of vehicles) if (o !== a.v && Math.hypot(o.x - ax, o.z - az) < 3.5) { block = true; break; }
     if (police && Math.hypot(police.v.x - ax, police.v.z - az) < 4) block = true;
     a.cur += ((block ? 0 : a.sp) - a.cur) * Math.min(1, dt * (block ? 6 : 1.5));
     a.t += a.dir * a.cur * dt / L;
@@ -551,6 +551,7 @@ function updateTraffic(dt: number) {
     a.v.x = x + fz * a.off * -1; a.v.z = z + fx * a.off; let dh = Math.atan2(fx, fz) - a.v.h; dh = Math.atan2(Math.sin(dh), Math.cos(dh)); a.v.h += dh * Math.min(1, dt * 5); a.v.sync();
   }
 }
+const life = new Life(world, scene, vehicles, news, k => audio.play(k as 'horn'), isTouch);
 const headL = new THREE.SpotLight('#fff3c4', 0, 45, .55, .5, 1.2); scene.add(headL, headL.target);
 let clockOverride: number | null = null, dayT = 0, salaryAt = performance.now();
 function updateWorldExtras(dt: number, time: number, now: number) {
@@ -561,7 +562,9 @@ function updateWorldExtras(dt: number, time: number, now: number) {
   if (me && now - salaryAt > 300000) { salaryAt = now; addMoney(20); toast('💵 Maaş yattı: +20₺', 2200); }
   if (me && !ms && !callOpen && !tutOpen && !talking && nextCallAt && now > nextCallAt && $('mcard').classList.contains('hide') && !police) { nextCallAt = 0; callBoss(); }
 }
-function horn() { if (!me) return; if (rankOf(me.points).level < 2) { toast('🔒 Korna 2. seviyede açılır', 1800); return; } audio.play('horn'); const o = driving ?? { x: P.x, z: P.z }; for (const n of npcs) { const g = n.av.group.position; if (Math.hypot(g.x - o.x, g.z - o.z) < 14) n.hop(o.x, o.z); } }
+let newsT = 0;
+function news(s: string) { const el = $('ticker'); el.textContent = '📰 ' + s.replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, ''); el.classList.remove('hide'); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); clearTimeout(newsT); newsT = window.setTimeout(() => el.classList.add('hide'), 7500); }
+function horn() { if (!me) return; if (rankOf(me.points).level < 2) { toast('🔒 Korna 2. seviyede açılır', 1800); return; } audio.play('horn'); const o = driving ?? { x: P.x, z: P.z }; for (const n of npcs) { const g = n.av.group.position; if (Math.hypot(g.x - o.x, g.z - o.z) < 14) n.hop(o.x, o.z); } life.scare(o.x, o.z, 16); }
 function radioNext() { if (!driving) { toast('📻 Radyo araçta çalışır', 1600); return; } if (!audio.radioOn) audio.radio(true, 0); else if (audio.station < 2) audio.radio(true, audio.station + 1); else audio.radio(false); toast(audio.radioOn ? '📻 ' + Audio.STATIONS[audio.station] : '📻 Radyo kapalı', 1600); }
 addEventListener('keydown', e => { if (!me || e.repeat) return; const t = e.target as HTMLElement; if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return; const k = e.key.toLowerCase(); if (k === 'h') horn(); else if (k === 'r' && driving) radioNext(); });
 $('dH').addEventListener('pointerdown', e => { e.preventDefault(); horn(); });
@@ -737,6 +740,7 @@ function drawMinimap() {
   for (const c of custs.values()) { mg.fillStyle = '#ff3b30'; mg.beginPath(); mg.arc(c.x, c.z, 2.2, 0, 7); mg.fill(); }
   if (routePts.length > 1) { mg.strokeStyle = '#7c3aed'; mg.lineWidth = 5 / sc; mg.lineJoin = 'round'; mg.lineCap = 'round'; mg.globalAlpha = .85; mg.beginPath(); mg.moveTo(P.x, P.z); for (const q of routePts.slice(1)) mg.lineTo(q.x, q.z); mg.stroke(); mg.globalAlpha = 1; }
   { const tg = objTarget(); if (tg) { mg.fillStyle = '#ffd23f'; mg.strokeStyle = '#111'; mg.lineWidth = 1.5 / sc; mg.beginPath(); mg.arc(tg.x, tg.z, 6 / sc, 0, 7); mg.fill(); mg.stroke(); } }
+  mg.fillStyle = 'rgba(40,40,60,.75)'; for (const q of life.peds) { if (Math.abs(q.x - P.x) > 90 || Math.abs(q.z - P.z) > 90) continue; mg.beginPath(); mg.arc(q.x, q.z, 1.7 / Math.max(.5, sc), 0, 7); mg.fill(); }
   for (const hp of HELPS) if (!helpCd[hp.id] || Date.now() - helpCd[hp.id] > HELP_COOLDOWN) { mg.fillStyle = '#ff7aa8'; mg.beginPath(); mg.arc(hp.x, hp.z, 3 / sc, 0, 7); mg.fill(); }
   if (kid) { mg.fillStyle = '#f472b6'; mg.font = (14 / sc) + 'px system-ui'; mg.textAlign = 'center'; mg.fillText('★', kid.av.group.position.x, kid.av.group.position.z + 5 / sc); }
   if (police) { mg.fillStyle = Math.floor(performance.now() / 250) % 2 ? '#2563eb' : '#ef4444'; mg.beginPath(); mg.arc(police.v.x, police.v.z, 5 / sc, 0, 7); mg.fill(); }
@@ -759,7 +763,7 @@ function loop(now: number) {
       const gas = (keys.w || keys.arrowup || drv.g ? 1 : 0) - (keys.s || keys.arrowdown || drv.b ? 1 : 0);
       const st = (keys.a || keys.arrowleft || drv.l ? 1 : 0) - (keys.d || keys.arrowright || drv.r ? 1 : 0);
       const sp0 = Math.abs(v.v);
-      const peds = npcs.filter(n => !n.down).map(n => ({ x: n.av.group.position.x, z: n.av.group.position.z, hit: () => n.fall() }));
+      const peds = [...npcs.filter(n => !n.down).map(n => ({ x: n.av.group.position.x, z: n.av.group.position.z, hit: () => n.fall() })), ...life.near(v.x, v.z, 9)];
       for (const n of npcs) { const g = n.av.group.position; if (!n.down && sp0 > 3 && Math.hypot(g.x - v.x, g.z - v.z) < 5 + sp0 * .3) n.hop(v.x, v.z); }
       const frozen = tutOpen || callOpen || (police && police.phase === 'talk');
       const res = v.drive(dt, frozen ? { gas: 0, steer: 0, hand: true } : { gas, steer: st, hand: !!keys[' '] }, world, vehicles, peds);
@@ -857,6 +861,7 @@ function loop(now: number) {
     const g = c.av.group; g.rotation.y = Math.atan2(P.x - g.position.x, P.z - g.position.z); c.av.animate(dt, 0, true);
   }
   updateWorldExtras(dt, time, now);
+  life.update(dt, time, { px: P.x, pz: P.z, driving, outside: !me || zone === 'out', foot: heroSpeed });
 
   for (let i = floats.length - 1; i >= 0; i--) { const f = floats[i]; f.t += dt; f.s.position.y += dt * 1.1; f.s.material.opacity = 1 - f.t / 1.6; if (f.t > 1.6) { scene.remove(f.s); floats.splice(i, 1); } }
   if (me && now - mmT > 90) { mmT = now; drawMinimap(); }
@@ -898,4 +903,4 @@ async function checkVersion() {
 void checkVersion(); setInterval(checkVersion, 90000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) void checkVersion(); });
 requestAnimationFrame(loop);
-(window as unknown as { __pm: unknown }).__pm = { get ms() { return ms; }, startMission, missionFor, callBoss, crash, callPolice, npcs, get police() { return police; }, get tutOpen() { return tutOpen; }, setClock: (c: number | null) => { clockOverride = c; dayT = 0; }, resetCd: () => { crashCd = 0; }, addXp, spawnKid, get kid() { return kid; }, traffic, scene, get zone() { return zone; }, get fading() { return fading; }, passDoor, DOORS, nearDoor, world, players, peers, get me() { return me; }, P, vehicles, get driving() { return driving; }, custs, enterVehicle, exitVehicle, talk, drv, renderer, get yaw() { return yaw; }, set yaw(v: number) { yaw = v; }, set pitch(v: number) { pitch = v; } };
+(window as unknown as { __pm: unknown }).__pm = { life,  get ms() { return ms; }, startMission, missionFor, callBoss, crash, callPolice, npcs, get police() { return police; }, get tutOpen() { return tutOpen; }, setClock: (c: number | null) => { clockOverride = c; dayT = 0; }, resetCd: () => { crashCd = 0; }, addXp, spawnKid, get kid() { return kid; }, traffic, scene, get zone() { return zone; }, get fading() { return fading; }, passDoor, DOORS, nearDoor, world, players, peers, get me() { return me; }, P, vehicles, get driving() { return driving; }, custs, enterVehicle, exitVehicle, talk, drv, renderer, get yaw() { return yaw; }, set yaw(v: number) { yaw = v; }, set pitch(v: number) { pitch = v; } };

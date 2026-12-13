@@ -25,8 +25,8 @@ function lights(g: THREE.Object3D, hw: number, y: number, zf: number, zr: number
   for (const s of [-1, 1]) { box(g, .38, .16, .05, mat('#fffbe6', { emissive: '#fff4c2', emissiveIntensity: .6 }), s * (hw - .3), y, zf); box(g, .14, .4, .05, mat('#c1121f', { emissive: '#7a0b12', emissiveIntensity: .5 }), s * (hw - .08), y + .2, zr); }
 }
 
-export type VehKind = 'vw' | 'ford' | 'tucson' | 'c3' | 'taxi' | 'police' | 'car';
-export const VEH_NAMES: Record<VehKind, string> = { vw: 'Siyah VW Transporter', ford: 'Ford Transit Panelvan', tucson: 'Hyundai Tucson', c3: 'Citroën C3', taxi: 'Taksi', police: 'Polis aracı', car: 'Otomobil' };
+export type VehKind = 'vw' | 'ford' | 'tucson' | 'c3' | 'taxi' | 'police' | 'car' | 'bus' | 'garbage' | 'icecream' | 'moto' | 'wcar';
+export const VEH_NAMES: Record<VehKind, string> = { vw: 'Siyah VW Transporter', ford: 'Ford Transit Panelvan', tucson: 'Hyundai Tucson', c3: 'Citroën C3', taxi: 'Taksi', police: 'Polis aracı', car: 'Otomobil', bus: 'Otobüs', garbage: 'Çöp kamyonu', icecream: 'Dondurma arabası', moto: 'Kurye motoru', wcar: 'Düğün arabası' };
 
 function buildVW(g: THREE.Group, front: THREE.Group[]) {
   const black = mat('#0d0f12', { roughness: .25, metalness: .55 }), chrome = mat('#cfd3d6', { metalness: .9, roughness: .2 });
@@ -69,6 +69,25 @@ function buildCar(g: THREE.Group, color: string, len: number, h: number) {
   wheel(g, .8, len * .32); wheel(g, -.8, len * .32); wheel(g, .8, -len * .32); wheel(g, -.8, -len * .32);
 }
 
+function buildBus(g: THREE.Group) {
+  box(g, 2.5, 2.3, 9, '#f1f5f9', 0, 1.65, 0); box(g, 2.52, .45, 9.02, '#c8202f', 0, .95, 0); box(g, 2.54, .85, 8.2, glass(), 0, 2.15, 0); box(g, 2.3, 1.0, .06, glass(), 0, 2.0, 4.52);
+  const d = livery('KÜKÜRTLÜ', 1.9, .3, '#111', '#ffcc33'); d.position.set(0, 2.88, 4.53); g.add(d);
+  lights(g, 1.15, .9, 4.51, -4.51); for (const z of [3, -3]) { wheel(g, 1.1, z, 1.2); wheel(g, -1.1, z, 1.2); }
+}
+function buildGarbage(g: THREE.Group) {
+  box(g, 2.3, 1.9, 2.2, '#15803d', 0, 1.55, 3.0); box(g, 2.0, .8, .06, glass(), 0, 1.95, 4.12); box(g, 2.4, 2.4, 5.2, '#16a34a', 0, 1.9, -.6); box(g, 2.42, .3, 5.22, '#facc15', 0, 1.3, -.6);
+  lights(g, 1.0, .85, 4.1, -3.2); for (const z of [3, -1.8, -3]) { wheel(g, 1.05, z, 1.1); wheel(g, -1.05, z, 1.1); }
+}
+function buildIce(g: THREE.Group) {
+  box(g, 2.0, 1.9, 4.4, '#fdf2f8', 0, 1.5, -.2); box(g, 1.9, 1.1, 1.4, '#fdf2f8', 0, .95, 2.4); box(g, 1.7, .6, .06, glass(), 0, 1.5, 3.12); box(g, 2.02, .35, 4.42, '#f472b6', 0, 1.0, -.2);
+  const cone = new THREE.Mesh(new THREE.ConeGeometry(.35, .8, 10), mat('#d9a066')); cone.rotation.x = Math.PI; cone.position.set(0, 3.0, -.2); g.add(cone);
+  const sc = new THREE.Mesh(new THREE.SphereGeometry(.42, 10, 8), mat('#fbcfe8')); sc.position.set(0, 3.55, -.2); g.add(sc);
+  lights(g, .95, .9, 3.12, -2.4); for (const z of [2.3, -1.4]) { wheel(g, .9, z); wheel(g, -.9, z); }
+}
+function buildMoto(g: THREE.Group) {
+  box(g, .5, .5, 1.7, '#dc2626', 0, .6, 0); box(g, .4, .85, .3, '#1d4ed8', 0, 1.3, -.1); const hd = new THREE.Mesh(new THREE.SphereGeometry(.22, 10, 8), mat('#e9b48f')); hd.position.set(0, 1.95, -.05); g.add(hd);
+  box(g, .26, .12, .26, '#dc2626', 0, 2.1, -.05); box(g, .62, .55, .6, '#f59e0b', 0, 1.15, -.95); wheel(g, 0, .65, .9); wheel(g, 0, -.65, .9);
+}
 export class Vehicle {
   group = new THREE.Group(); body = new THREE.Group(); front: THREE.Group[] = [];
   x = 0; z = 0; h = 0; v = 0; steer = 0;
@@ -86,6 +105,13 @@ export class Vehicle {
       this.circles = [-1.4, 0, 1.4]; this.r = .92; this.maxV = 0; this.wheelBase = 2.7; this.len = 4.6;
     }
     else if (id === 'car') { buildCar(this.body, ['#b91c1c', '#1e3a8a', '#e5e7eb', '#374151', '#15803d'][Math.floor(Math.random() * 5)], 4.3, 1.5); this.circles = [-1.3, 0, 1.3]; this.r = .9; this.maxV = 0; this.wheelBase = 2.6; this.len = 4.3; }
+    else if (id === 'bus') { buildBus(this.body); this.circles = [-3.2, 0, 3.2]; this.r = 1.3; this.maxV = 0; this.wheelBase = 5; this.len = 9; }
+    else if (id === 'garbage') { buildGarbage(this.body); this.circles = [-2.5, -.5, 1.5, 3.3]; this.r = 1.2; this.maxV = 0; this.wheelBase = 4.5; this.len = 7.5; }
+    else if (id === 'icecream') { buildIce(this.body); this.circles = [-1.4, 0, 1.4]; this.r = 1.05; this.maxV = 0; this.wheelBase = 3; this.len = 5; }
+    else if (id === 'moto') { buildMoto(this.body); this.circles = [0]; this.r = .6; this.maxV = 0; this.wheelBase = 1.3; this.len = 1.8; }
+    else if (id === 'wcar') { buildCar(this.body, '#f8fafc', 4.4, 1.5); box(this.body, .3, .05, 4.3, '#ec4899', 0, 1.08, 0); const b = new THREE.Mesh(new THREE.SphereGeometry(.25, 8, 6), mat('#f43f5e')); b.position.set(0, 1.15, 1.5); this.body.add(b);
+      for (const [x, c] of [[-.5, '#ef4444'], [0, '#3b82f6'], [.5, '#facc15']] as [number, string][]) { box(this.body, .02, .9, .02, '#555', x, 1.8, -1.6); const bl = new THREE.Mesh(new THREE.SphereGeometry(.2, 8, 6), mat(c)); bl.position.set(x, 2.4, -1.6); this.body.add(bl); }
+      this.circles = [-1.3, 0, 1.3]; this.r = .9; this.maxV = 0; this.wheelBase = 2.6; this.len = 4.4; }
     else { buildCar(this.body, '#d8c7a4', 4.0, 1.5); this.circles = [-1.2, 0, 1.2]; this.r = .88; this.maxV = 0; this.wheelBase = 2.5; this.len = 4; }
     this.group.add(this.body); scene.add(this.group);
   }

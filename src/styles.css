@@ -221,3 +221,9 @@ body.mobile #call{justify-content:center;padding:10px;padding-bottom:calc(10px +
 .tk.mis{border-left:4px solid #ffcc33}.tk .ok{color:#16a34a}.tk .cur{font-weight:800}
 .badges{display:flex;flex-wrap:wrap;gap:6px}.badges span{background:#f1f5f9;border-radius:10px;padding:4px 8px;font-size:12px}.badges span.off{opacity:.4}
 #dH{right:calc(106px + env(safe-area-inset-right));bottom:calc(118px + env(safe-area-inset-bottom))}#dRadio{right:calc(166px + env(safe-area-inset-right));bottom:calc(118px + env(safe-area-inset-bottom))}
+
+#ticker{position:absolute;left:14px;bottom:112px;max-width:340px;background:rgba(15,20,28,.82);color:#fff;border-left:4px solid #38bdf8;border-radius:10px;padding:6px 11px;font-size:13px;pointer-events:none;z-index:5}
+#ticker.hide{display:none}#ticker.flash{animation:tick .6s ease-out}
+@keyframes tick{0%{transform:translateX(-30px);opacity:0}100%{transform:none;opacity:1}}
+body.mobile #ticker{left:calc(8px + var(--sal));bottom:calc(206px + var(--sab, 0px));max-width:58%;font-size:11px;padding:4px 8px}
+body.mobile.landscape #ticker{bottom:calc(70px + var(--sab, 0px));left:calc(130px + var(--sal))}
