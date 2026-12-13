@@ -32,7 +32,7 @@
   <div class="card me">
     <div class="brandmini">PEHLİVAN <small>Osmangazi / Bursa</small></div>
     <div class="who"><b id="pName"></b><span class="badge" id="pRank"></span></div>
-    <div class="pts"><b id="pPoints">0</b><span>puan</span></div>
+    <div class="pts"><span>Sv.</span><b id="pPoints">1</b><em id="pMoney">₺0</em><em id="pStars"></em></div>
     <div class="rankbar"><i id="rankFill"></i></div>
     <small id="rankNext" class="mut"></small>
   </div>
@@ -57,10 +57,11 @@
   <div id="sheetBackdrop"></div>
   <canvas id="minimap" width="200" height="200" aria-label="Mini harita"></canvas>
   <div id="targetInfo" class="hide"></div>
+  <div id="objBox" class="hide"><small id="objTitle"></small><b id="objText"></b><span id="objTimer"></span></div>
   <aside id="panel">
-    <div class="sheethead"><b>📋 Görevler</b><button id="panelClose" aria-label="Kapat">✕ Kapat</button></div>
+    <div class="sheethead"><b>📋 Görev</b><button id="panelClose" aria-label="Kapat">✕ Kapat</button></div>
     <div class="tabs" id="tabs">
-      <button data-t="tasks" aria-pressed="true">Görevler</button>
+      <button data-t="tasks" aria-pressed="true">Görev</button>
       <button data-t="board" aria-pressed="false">Sıralama</button>
       <button data-t="players" aria-pressed="false">Oyuncular</button>
       <button data-t="log" aria-pressed="false">Geçmiş</button>
@@ -79,12 +80,17 @@
   <div id="joystick"><b id="knob"></b></div>
   <button id="mobileSprint" aria-label="Koş">🏃</button>
   <button id="mobileAct" aria-label="Etkileşim">E</button>
-  <div id="driveUI"><button id="dL" aria-label="Sola">◀</button><button id="dR" aria-label="Sağa">▶</button><button id="dX">İn</button><button id="dB">FREN<br><small>geri</small></button><button id="dG">GAZ</button></div>
+  <div id="driveUI"><button id="dL" aria-label="Sola">◀</button><button id="dR" aria-label="Sağa">▶</button><button id="dX">İn</button><button id="dB">FREN<br><small>geri</small></button><button id="dG">GAZ</button><button id="dH" aria-label="Korna">📯</button><button id="dRadio" aria-label="Radyo">📻</button></div>
   <div id="speedo"><b id="spd">0</b><small>km/s</small></div>
   <div id="dlg" class="hide"><div id="dlgBody"></div></div>
   <div id="crashFx"></div>
 </div>
 <div id="fade"></div>
+<div id="call" class="hide"><div class="callcard"><div class="callhead"><div class="portrait" id="callPic">👴</div><div><b id="callName">Hacı Pehlivan</b><small id="callSub">📞 arıyor…</small></div></div><p id="callText"></p><div class="callbtns" id="callBtns"></div></div></div>
+<div id="mcard" class="hide"></div>
+<div id="tutanak" class="hide"><div class="paper" id="tutBody"></div></div>
+<div id="lvlBanner" class="hide"></div>
+<div id="confetti"></div>
 <div id="toasts" role="status" aria-live="polite"></div>
 <script type="module" src="./src/main.ts"></script>
 </body>

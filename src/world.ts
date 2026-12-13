@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { TASKS, HELPS } from './data';
-import { buildCity, PolyGrid } from './city';
+import { buildCity, PolyGrid, NIGHT, streetFurniture } from './city';
 
 export interface AABB { minX: number; maxX: number; minZ: number; maxZ: number }
 export interface MapRect { x: number; z: number; w: number; d: number; c: string }
@@ -63,7 +63,7 @@ export class World {
     const s = this.scene;
     s.fog = new THREE.Fog('#dfe9f2', 90, 460);
     s.background = new THREE.Color('#bcd6ee');
-    this.sky(); this.lights(); buildCity(this, () => this.rand()); this.street();
+    this.sky(); this.lights(); buildCity(this, () => this.rand()); streetFurniture(this); this.street();
     this.market(); this.exterior(); this.missionsOutside(); this.decor(); this.boundary();
     s.add(this.marketUpper);
     this.validate();
@@ -91,6 +91,7 @@ export class World {
       vertexShader: 'varying vec3 vp; void main(){ vp = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
       fragmentShader: 'uniform vec3 top; uniform vec3 mid; uniform vec3 bot; varying vec3 vp; void main(){ float h = vp.y; vec3 c = h > 0.12 ? mix(mid, top, smoothstep(0.12, 0.7, h)) : mix(bot, mid, smoothstep(-0.05, 0.12, h)); gl_FragColor = vec4(c,1.0); }',
     });
+    this.skyU = m.uniforms as unknown as typeof this.skyU;
     const sky = new THREE.Mesh(geo, m); sky.renderOrder = -1; sky.frustumCulled = false; this.scene.add(sky);
     // Uludağ silueti (Bursa'nın simgesi) — marketin arkasında
     const mnt = new THREE.Mesh(new THREE.ConeGeometry(330, 170, 7, 1), new THREE.MeshBasicMaterial({ color: '#7f95ad', fog: false }));
@@ -108,12 +109,28 @@ export class World {
     }
   }
   private lights() {
-    this.scene.add(new THREE.HemisphereLight('#dff0ff', '#b9a98f', 1.15));
+    this.hemi = new THREE.HemisphereLight('#dff0ff', '#b9a98f', 1.15); this.scene.add(this.hemi);
     const sun = new THREE.DirectionalLight('#fff1d6', 2.6);
     sun.position.set(30, 45, 25); sun.castShadow = true; sun.shadow.mapSize.set(matchMedia('(pointer: coarse)').matches ? 1024 : 2048, matchMedia('(pointer: coarse)').matches ? 1024 : 2048);
     const c = sun.shadow.camera; c.left = -38; c.right = 38; c.top = 38; c.bottom = -38; c.near = 1; c.far = 140;
     sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
     this.scene.add(sun, sun.target); this.sun = sun;
+  }
+  hemi!: THREE.HemisphereLight; skyU!: { top: { value: THREE.Color }; mid: { value: THREE.Color }; bot: { value: THREE.Color } };
+  /** 0..1 gün döngüsü (herkeste aynı). Döner: gündüzlük 0..1 */
+  night = 0;
+  setTime(c: number) {
+    const e = Math.sin(c * Math.PI * 2) * .9 + .45, day = Math.max(0, Math.min(1, e * 2)), dusk = Math.max(0, 1 - Math.abs(e - .1) * 5);
+    this.night = 1 - day;
+    this.sun.intensity = 2.6 * day; this.hemi.intensity = 1.0 + .15 * day;
+    this.hemi.color.set('#8fa0d0').lerp(new THREE.Color('#dff0ff'), day);
+    const L = (a: string, b: string, k: number) => new THREE.Color(a).lerp(new THREE.Color(b), k);
+    this.skyU.top.value.copy(L('#060b1f', '#3f8fe6', day)); this.skyU.mid.value.copy(L('#121c3c', '#9fcaf0', day)).lerp(new THREE.Color('#f39a5c'), dusk * .6);
+    this.skyU.bot.value.copy(L('#1b2340', '#ffe6c4', day)).lerp(new THREE.Color('#ff7a45'), dusk * .7);
+    (this.scene.fog as THREE.Fog).color.copy(L('#141c33', '#dfe9f2', day)).lerp(new THREE.Color('#e8a27a'), dusk * .4);
+    this.sun.color.set('#fff1d6').lerp(new THREE.Color('#ff9a5a'), dusk);
+    for (const m of NIGHT.mats) m.emissiveIntensity = (m.userData.base ?? 1) * this.night;
+    return day;
   }
   followSun(x: number, z: number) {
     this.sun.position.set(x + 30, 45, z + 25); this.sun.target.position.set(x, 0, z); this.sun.target.updateMatrixWorld();
@@ -375,17 +392,17 @@ export class World {
   /** Orhan Sokak: market önü dar sokak, yaya geçidi ve karşıdaki toprak otopark */
   private street() {
     this.box(60, .14, 1.35, '#bdb7ac', 0, .07, 10.85, { cast: false });
-    for (let i = 0; i < 6; i++) this.plane(3, .5, mat('#f6f6f2'), 0, .05, 12 + i * 1.05);
+    for (let i = 0; i < 7; i++) this.plane(3, .5, mat('#f6f6f2'), 0, .05, 11.4 + i * 1.12);
     const dirt = canvasTex(128, 128, (g, w) => { g.fillStyle = '#9b8466'; g.fillRect(0, 0, w, w); for (let i = 0; i < 900; i++) { g.fillStyle = i % 3 ? '#8a7457' : '#ab9576'; g.fillRect(Math.random() * w, Math.random() * w, 2, 2); } }, 6, 4);
-    const lot = this.plane(28, 14.6, new THREE.MeshStandardMaterial({ map: dirt, roughness: 1, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -10 }), 0, .05, 24.7);
+    const lot = this.plane(28, 14.6, new THREE.MeshStandardMaterial({ map: dirt, roughness: 1, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -10 }), 0, .05, 25.9);
     lot.renderOrder = 1;
-    this.mapRects.push({ x: 0, z: 24.7, w: 28, d: 14.6, c: '#9b8466' });
+    this.mapRects.push({ x: 0, z: 25.9, w: 28, d: 14.6, c: '#9b8466' });
     const wallM = mat('#a7a9a8', { roughness: 1 });
-    this.box(28.6, 7, .4, wallM, 0, 3.5, 32.2, { solid: true, block: true });
-    this.box(.4, 9, 14.6, wallM, 14.2, 4.5, 24.9, { solid: true, block: true });
-    this.box(.4, 2.2, 14.6, mat('#d8cfc0'), -14.2, 1.1, 24.9, { solid: true });
-    this.tree(-11.5, 29.5, 1.2);
-    const sg = textSprite('🅿️ Otopark', '#1d4ed8', '#fff', .55); sg.position.set(-13, 3, 18.2); this.scene.add(sg);
+    this.box(28.6, 7, .4, wallM, 0, 3.5, 33.4, { solid: true, block: true });
+    this.box(.4, 9, 14.6, wallM, 14.2, 4.5, 26.1, { solid: true, block: true });
+    this.box(.4, 2.2, 14.6, mat('#d8cfc0'), -14.2, 1.1, 26.1, { solid: true });
+    this.tree(-11.5, 30.7, 1.2);
+    const sg = textSprite('🅿️ Otopark', '#1d4ed8', '#fff', .55); sg.position.set(-13, 3, 19.4); this.scene.add(sg);
     const os = signPlane('ORHAN SK.', 3.2, .7, '#41464c', '#f4f1e6'); os.rotation.x = -Math.PI / 2; os.position.set(-9, .06, 14.5); this.scene.add(os);
     // elektrik direği ve teller (market sağ köşesi)
     this.box(.32, 9, .32, '#b9b5ad', 15.2, 4.5, 11, { solid: true });

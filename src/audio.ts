@@ -1,4 +1,4 @@
-type Sfx = 'crash' | 'take' | 'done' | 'rank' | 'step' | 'emote' | 'error' | 'click' | 'door' | 'coin';
+type Sfx = 'horn' | 'level' | 'paper' | 'crash' | 'take' | 'done' | 'rank' | 'step' | 'emote' | 'error' | 'click' | 'door' | 'coin';
 
 export class Audio {
   enabled = localStorage.getItem('pm3_sound') !== '0';
@@ -23,10 +23,37 @@ export class Audio {
     g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + start + dur);
     o.connect(g); g.connect(this.master!); o.start(ctx.currentTime + start); o.stop(ctx.currentTime + start + dur + 0.05);
   }
+  private sirenT = 0;
+  siren(on: boolean) {
+    clearInterval(this.sirenT); this.sirenT = 0;
+    if (!on || !this.enabled || !this.ensure()) return;
+    let hi = false; const step = () => { hi = !hi; this.tone(hi ? 960 : 720, 0, .42, 'sawtooth', .12, hi ? -200 : 200); };
+    step(); this.sirenT = window.setInterval(step, 450);
+  }
+  // ---- prosedürel araç radyosu ----
+  radioOn = false; station = 0; private radioT = 0; private beat = 0;
+  static STATIONS = ['Pehlivan FM', 'Bursa Pop', 'Uludağ Lo-fi'];
+  radio(on: boolean, station = this.station) {
+    clearInterval(this.radioT); this.radioT = 0; this.radioOn = on; this.station = station;
+    if (!on || !this.enabled || !this.ensure()) return;
+    const keys = [[261.6, 392, 440, 349.2], [293.7, 440, 493.9, 392], [220, 329.6, 293.7, 261.6]][station];
+    const bpm = [118, 128, 84][station], step = 60000 / bpm / 2; this.beat = 0;
+    const scale = [1, 9 / 8, 5 / 4, 3 / 2, 5 / 3, 2];
+    this.radioT = window.setInterval(() => {
+      const b = this.beat++, bar = Math.floor(b / 8) % 4, root = keys[bar];
+      if (b % 4 === 0) this.tone(root / 2, 0, step / 1000 * 1.8, 'triangle', .22);
+      if (b % 2 === 0) this.tone(root * [1, 5 / 4, 3 / 2, 2][(b / 2) % 4], 0, step / 1000 * .9, station === 2 ? 'sine' : 'square', .05);
+      if (Math.random() < (station === 1 ? .55 : .4)) this.tone(root * 2 * scale[Math.floor(Math.random() * scale.length)], 0, step / 1000 * 1.2, 'sine', .09);
+      if (station !== 2 && b % 2 === 1) this.tone(6000, 0, .03, 'square', .02);
+    }, step);
+  }
   play(kind: Sfx) {
     if (!this.enabled) return;
     if (!this.ensure()) return;
     switch (kind) {
+      case 'horn': this.tone(392, 0, .35, 'square', .3); this.tone(494, 0, .35, 'square', .25); break;
+      case 'level': [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => this.tone(f, i * .09, .3, 'triangle', .45)); break;
+      case 'paper': this.tone(2400, 0, .06, 'sawtooth', .08, -1800); this.tone(1800, .07, .06, 'sawtooth', .06, -1200); break;
       case 'crash': this.tone(110, 0, .4, 'sawtooth', .55, -70); this.tone(70, .03, .5, 'square', .4, -30); this.tone(900, 0, .12, 'square', .2, -600); break;
       case 'take': this.tone(520, 0, .12, 'triangle'); this.tone(780, .08, .16, 'triangle'); break;
       case 'done': [523, 659, 784, 1047].forEach((f, i) => this.tone(f, i * .08, .22, 'triangle', .5)); break;

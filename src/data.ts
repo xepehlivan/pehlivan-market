@@ -77,20 +77,24 @@ function helpSpots() {
 export const HELPS = helpSpots();
 export const HELP_COOLDOWN = 5 * 60 * 1000;
 
-export interface Rank { min: number; name: string; color: string }
+export interface Rank { lv: number; min: number; name: string; color: string }
 export const RANKS: Rank[] = [
-  { min: 0, name: 'Çırak', color: '#9aa5b1' },
-  { min: 150, name: 'Tezgâhtar', color: '#4cc38a' },
-  { min: 400, name: 'Reyon Sorumlusu', color: '#3e9bff' },
-  { min: 800, name: 'Usta', color: '#b57bff' },
-  { min: 1500, name: 'Pehlivan', color: '#ffcf1f' },
+  { lv: 1, min: 0, name: 'Çırak', color: '#9aa5b1' },
+  { lv: 3, min: 360, name: 'Tezgâhtar', color: '#4cc38a' },
+  { lv: 5, min: 1200, name: 'Reyon Sorumlusu', color: '#3e9bff' },
+  { lv: 7, min: 2520, name: 'Usta', color: '#b26bff' },
+  { lv: 10, min: 5400, name: 'Pehlivan', color: '#f5b400' },
 ];
+/** XP sistemi: seviye L için gereken toplam XP = 60·L·(L−1) */
+export const xpFor = (L: number) => 60 * L * (L - 1);
+export function levelOf(xp: number) { let L = 1; while (xp >= xpFor(L + 1)) L++; return L; }
 export function rankOf(points: number) {
+  const level = levelOf(Math.max(0, points));
   let idx = 0;
-  for (let i = 0; i < RANKS.length; i++) if (points >= RANKS[i].min) idx = i;
+  for (let i = 0; i < RANKS.length; i++) if (level >= RANKS[i].lv) idx = i;
   const rank = RANKS[idx], next = RANKS[idx + 1] ?? null;
-  const progress = next ? (points - rank.min) / (next.min - rank.min) : 1;
-  return { rank, idx, next, progress: Math.max(0, Math.min(1, progress)) };
+  const progress = (points - xpFor(level)) / (xpFor(level + 1) - xpFor(level));
+  return { rank, idx, next, level, progress: Math.max(0, Math.min(1, progress)), toNext: xpFor(level + 1) - points };
 }
 
 export const keyOf = (n: string) => n.toLocaleLowerCase('tr').replace(/ç/g, 'c').replace(/ğ/g, 'g').replace(/ı/g, 'i')

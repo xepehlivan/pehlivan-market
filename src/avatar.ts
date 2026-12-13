@@ -91,7 +91,10 @@ export class Avatar {
 
 // Ortam NPC'leri: yayalar ve müşteriler sabit rotalarda dolaşır
 export class Npc {
-  av: Avatar; private i = 0; private wait = 0; private hopT = 0; private hx = 0; private hz = 0;
+  av: Avatar; private i = 0; private wait = 0; private fallT = 0; private hopT = 0;
+  /** komik düşüş: yere yatar, kalkar (kan yok) */
+  fall() { if (this.fallT > 0) return; this.fallT = 2.6; this.hopT = 0; this.av.showEmote('😵'); }
+  get down() { return this.fallT > 0; } private hx = 0; private hz = 0;
   /** araç yaklaşınca kenara zıpla */
   hop(fx: number, fz: number) { if (this.hopT > 0) return; const g = this.av.group.position; let dx = g.x - fx, dz = g.z - fz; const l = Math.hypot(dx, dz) || 1; this.hx = dx / l; this.hz = dz / l; this.hopT = .55; this.av.showEmote('😱'); }
   constructor(public path: [number, number][], opts: AvatarOpts, public speed = 1.4, scene: THREE.Scene) {
@@ -100,6 +103,7 @@ export class Npc {
   }
   update(dt: number) {
     const g = this.av.group;
+    if (this.fallT > 0) { this.fallT -= dt; const t = this.fallT; g.rotation.x = t > 2.2 ? -1.5 * (2.6 - t) / .4 : t > .5 ? -1.5 : -1.5 * t / .5; g.position.y = .2 * Math.min(1, g.rotation.x / -1.5); if (this.fallT <= 0) { g.rotation.x = 0; g.position.y = 0; this.av.showEmote('😅'); } this.av.animate(dt, 0, false); return; }
     if (this.hopT > 0) { this.hopT -= dt; g.position.x += this.hx * 6 * dt; g.position.z += this.hz * 6 * dt; g.position.y = Math.sin(Math.max(0, this.hopT) / .55 * Math.PI) * .7; this.av.animate(dt, 5, false); if (this.hopT <= 0) g.position.y = 0; return; }
     if (this.wait > 0) { this.wait -= dt; this.av.animate(dt, 0, false); return; }
     const t = this.path[(this.i + 1) % this.path.length], dx = t[0] - g.position.x, dz = t[1] - g.position.z, d = Math.hypot(dx, dz);

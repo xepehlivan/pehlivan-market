@@ -170,3 +170,54 @@ body.bigmap #minimap { width: min(86vw, 74vh) !important; height: min(86vw, 74vh
 #fade { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; z-index: 40; transition: opacity .2s ease-in; }
 #fade.on { opacity: 1; }
 #fade.out { transition: opacity .28s ease-out; }
+
+/* ---- görev sistemi ---- */
+.card.me .pts{display:flex;align-items:baseline;gap:6px}
+.card.me .pts em{font-style:normal;font-size:13px;font-weight:700;background:#fff3c4;color:#7a5600;border-radius:8px;padding:1px 7px}
+.card.me .pts em#pStars{background:none;color:#e0a000;letter-spacing:1px}
+#objBox{position:absolute;left:14px;top:178px;max-width:330px;background:rgba(15,20,28,.78);color:#fff;border-left:4px solid #ffcc33;border-radius:10px;padding:8px 12px;pointer-events:none;display:flex;flex-direction:column;gap:2px;font-size:14px;z-index:5}
+#objBox small{color:#ffcc33;font-weight:800;letter-spacing:.5px;font-size:11px}
+#objBox #objTimer{font-size:12px;color:#ffd7d7}
+body.mobile #objBox{left:calc(8px + var(--sal));top:calc(172px + var(--sat));max-width:52%;font-size:12px;padding:5px 9px}
+body.mobile.landscape #objBox{top:calc(64px + var(--sat));max-width:30%}
+#call{position:fixed;inset:0;z-index:40;display:flex;align-items:flex-end;justify-content:flex-end;padding:18px;pointer-events:none}
+#call.hide{display:none}
+.callcard{pointer-events:auto;width:min(360px,calc(100vw - 24px));background:linear-gradient(160deg,#1b2433,#0f141c);color:#fff;border-radius:22px;padding:16px;box-shadow:0 14px 40px rgba(0,0,0,.45);border:2px solid #2f3d52;animation:ring .5s ease-out}
+@keyframes ring{0%{transform:translateY(40px) rotate(-3deg);opacity:0}60%{transform:translateY(-6px) rotate(2deg)}100%{transform:none;opacity:1}}
+.callhead{display:flex;gap:12px;align-items:center;margin-bottom:8px}
+.portrait{width:58px;height:58px;border-radius:50%;background:radial-gradient(circle at 40% 35%,#ffe9c7,#e0a96d);display:grid;place-items:center;font-size:36px;border:3px solid #ffcc33}
+.callhead small{display:block;color:#9fb3c8;font-size:12px}
+#callText{min-height:58px;font-size:15px;line-height:1.4;margin:6px 0 12px}
+.callbtns{display:flex;gap:8px;justify-content:flex-end}
+.callbtns button{border:0;border-radius:999px;padding:10px 18px;font-weight:800;font-size:15px;cursor:pointer;background:#22c55e;color:#fff}
+.callbtns button.sec2{background:#475569}
+body.mobile #call{justify-content:center;padding:10px;padding-bottom:calc(10px + var(--sab, 0px))}
+#mcard{position:fixed;left:50%;top:22%;transform:translateX(-50%);z-index:38;text-align:center;color:#fff;pointer-events:none}
+#mcard.hide{display:none}
+#mcard .ttl{font:900 clamp(26px,5vw,52px)/1.05 system-ui;letter-spacing:2px;text-shadow:0 4px 0 #000,0 0 24px rgba(0,0,0,.6);animation:pop .5s ease-out}
+#mcard .sub{font:800 clamp(16px,2.6vw,24px) system-ui;color:#ffcc33;text-shadow:0 2px 0 #000;margin-top:6px}
+#mcard .box{pointer-events:auto;margin:14px auto 0;background:rgba(10,14,20,.86);border-radius:16px;padding:14px 18px;min-width:260px;font-size:15px;text-align:left}
+#mcard .box .row{display:flex;justify-content:space-between;gap:20px;padding:3px 0}
+#mcard .stars{font-size:34px;text-align:center;letter-spacing:4px;margin:4px 0}
+#mcard .stars i{font-style:normal;color:#555}#mcard .stars b{color:#ffcc33}
+#mcard button{margin-top:10px;width:100%;border:0;border-radius:12px;padding:11px;font-weight:800;font-size:15px;background:#22c55e;color:#fff;cursor:pointer}
+#mcard.fail .ttl{color:#ff5252}
+@keyframes pop{0%{transform:scale(.4);opacity:0}70%{transform:scale(1.08)}100%{transform:scale(1);opacity:1}}
+#tutanak{position:fixed;inset:0;z-index:42;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.45);padding:12px}
+#tutanak.hide{display:none}
+#tutanak .paper{background:#fffdf3;color:#222;width:min(420px,100%);border-radius:6px;padding:18px 20px;box-shadow:0 12px 40px rgba(0,0,0,.5);font-family:'Courier New',monospace;position:relative;transform:rotate(-1deg);animation:pop .35s ease-out;background-image:repeating-linear-gradient(transparent 0 26px,#e4e0cf 26px 27px)}
+#tutanak h2{margin:0 0 10px;font:900 22px system-ui;text-align:center;letter-spacing:2px;color:#b91c1c}
+#tutanak .ln{display:flex;justify-content:space-between;gap:10px;font-size:14px;line-height:27px}
+#tutanak .ln b{text-align:right}
+#tutanak .stamp{position:absolute;right:18px;top:46px;border:3px solid #b91c1c;color:#b91c1c;font:900 15px system-ui;padding:3px 8px;transform:rotate(14deg);opacity:.8;border-radius:6px}
+#tutanak button{margin-top:12px;width:100%;border:0;border-radius:10px;padding:11px;font:800 15px system-ui;background:#1d4ed8;color:#fff;cursor:pointer}
+#lvlBanner{position:fixed;left:50%;top:34%;transform:translateX(-50%);z-index:39;pointer-events:none;text-align:center;font:900 clamp(34px,7vw,72px) system-ui;color:#ffcc33;text-shadow:0 5px 0 #7a4b00,0 0 30px rgba(255,200,0,.7);animation:pop .6s ease-out}
+#lvlBanner small{display:block;font-size:clamp(14px,2.4vw,22px);color:#fff;text-shadow:0 2px 0 #000}
+#lvlBanner.hide{display:none}
+#confetti{position:fixed;inset:0;pointer-events:none;z-index:41;overflow:hidden}
+#confetti i{position:absolute;top:-20px;width:9px;height:14px;border-radius:2px;animation:fall linear forwards}
+@keyframes fall{to{transform:translateY(110vh) rotate(720deg)}}
+#driveUI #dH,#driveUI #dRadio{width:52px;height:52px;font-size:22px}
+.tk.mis{border-left:4px solid #ffcc33}.tk .ok{color:#16a34a}.tk .cur{font-weight:800}
+.badges{display:flex;flex-wrap:wrap;gap:6px}.badges span{background:#f1f5f9;border-radius:10px;padding:4px 8px;font-size:12px}.badges span.off{opacity:.4}
+#dH{right:calc(106px + env(safe-area-inset-right));bottom:calc(118px + env(safe-area-inset-bottom))}#dRadio{right:calc(166px + env(safe-area-inset-right));bottom:calc(118px + env(safe-area-inset-bottom))}

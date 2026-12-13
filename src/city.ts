@@ -3,10 +3,10 @@ import geo from './geo.json';
 import type { World } from './world';
 
 type P2 = [number, number];
-interface GeoRoad { w: number; k: string; p: P2[] }
+interface GeoRoad { w: number; k: string; n?: string; p: P2[] }
 interface GeoBld { l: number; p: P2[]; m?: number; n?: string }
 interface GeoArea { c: string; p: P2[] }
-export const GEO = geo as unknown as { attr: string; roads: GeoRoad[]; bld: GeoBld[]; areas: GeoArea[]; pois: { n: string; x: number; z: number }[] };
+export const GEO = geo as unknown as { attr: string; roads: GeoRoad[]; bld: GeoBld[]; areas: GeoArea[]; pois: { n: string; x: number; z: number }[]; lamps?: [number, number, number][]; tl?: [number, number][] };
 
 export interface Poly { xs: number[]; zs: number[]; minX: number; maxX: number; minZ: number; maxZ: number; h: number }
 const CELL = 24;
@@ -65,6 +65,41 @@ function tex(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) 
 const FACADES = ['#efe6d6', '#f3efe8', '#e9c9bd', '#d7b59a', '#c9cdd1', '#e8dcc0', '#d9d2c6', '#b8664b', '#f0d9c7', '#cfd6d9'];
 const ROOFS = ['#b5533c', '#9c4a36', '#c8664a', '#8d8f93', '#a9a39a', '#7d4a3a', '#b9b3a8'];
 
+export const NIGHT = { mats: [] as THREE.MeshStandardMaterial[], glow: null as THREE.MeshBasicMaterial | null, tl: [] as { r: THREE.MeshStandardMaterial; y: THREE.MeshStandardMaterial; g: THREE.MeshStandardMaterial; ph: number }[] };
+export function updateTrafficLights(time: number) {
+  for (const t of NIGHT.tl) { const c = (time / 1000 + t.ph) % 24; t.g.emissiveIntensity = c < 10 ? 2 : 0; t.y.emissiveIntensity = c >= 10 && c < 13 ? 2 : 0; t.r.emissiveIntensity = c >= 13 ? 2 : 0; }
+}
+export function streetFurniture(w: World) {
+  const scene = w.scene;
+  // sokak lambaları (instanced)
+  const L = GEO.lamps ?? [];
+  if (L.length) {
+    const poleG = new THREE.CylinderGeometry(.07, .1, 5.2, 6); poleG.translate(0, 2.6, 0);
+    const armG = new THREE.BoxGeometry(1.3, .08, .08); armG.translate(-.6, 5.1, 0);
+    const headG = new THREE.BoxGeometry(.5, .12, .28); headG.translate(-1.15, 5.02, 0);
+    const poleM = new THREE.MeshStandardMaterial({ color: '#59616b', roughness: .6, metalness: .4 });
+    const headM = new THREE.MeshStandardMaterial({ color: '#fff7d6', emissive: '#ffd27a', emissiveIntensity: 0 }); headM.userData.base = 2.2; NIGHT.mats.push(headM);
+    const glowM = new THREE.MeshBasicMaterial({ color: '#ffcf70', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+    const glowG = new THREE.CircleGeometry(2.6, 14); glowG.rotateX(-Math.PI / 2); glowG.translate(-1.15, .07, 0);
+    const meshes = [new THREE.InstancedMesh(poleG, poleM, L.length), new THREE.InstancedMesh(armG, poleM, L.length), new THREE.InstancedMesh(headG, headM, L.length), new THREE.InstancedMesh(glowG, glowM, L.length)];
+    const o = new THREE.Object3D();
+    L.forEach(([x, z, r], i) => { o.position.set(x, 0, z); o.rotation.set(0, r, 0); o.updateMatrix(); for (const m of meshes) m.setMatrixAt(i, o.matrix); });
+    for (const m of meshes) { m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere(); scene.add(m); }
+    NIGHT.glow = glowM;
+  }
+  // trafik ışıkları (ana kavşaklar)
+  const poleM = new THREE.MeshStandardMaterial({ color: '#2d3136' });
+  for (const [cx, cz] of GEO.tl ?? []) {
+    let px = cx + 6, pz = cz + 6;
+    for (const [ox, oz] of [[6, 6], [-6, -6], [6, -6], [-6, 6], [8, 0], [0, 8]]) { if (!w.polys.solidAt(cx + ox, 1, cz + oz)) { px = cx + ox; pz = cz + oz; break; } }
+    const g = new THREE.Group(); g.position.set(px, 0, pz); g.rotation.y = Math.atan2(cx - px, cz - pz);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(.08, .08, 3.4, 6), poleM); pole.position.y = 1.7; g.add(pole);
+    const hous = new THREE.Mesh(new THREE.BoxGeometry(.4, 1.1, .3), poleM); hous.position.y = 3.6; g.add(hous);
+    const mk = (c: string, y: number) => { const m = new THREE.MeshStandardMaterial({ color: '#222', emissive: c, emissiveIntensity: 0 }); const s = new THREE.Mesh(new THREE.SphereGeometry(.12, 8, 6), m); s.position.set(0, y, .16); g.add(s); return m; };
+    NIGHT.tl.push({ r: mk('#ff2020', 3.95), y: mk('#ffb000', 3.6), g: mk('#20ff60', 3.25), ph: (cx * 7 + cz * 13) % 24 + 24 });
+    scene.add(g);
+  }
+}
 export function buildCity(w: World, rand: () => number) {
   const scene = w.scene;
   // zemin
@@ -105,7 +140,9 @@ export function buildCity(w: World, rand: () => number) {
     g.fillStyle = '#ffffff'; g.fillRect(0, 0, 64, 96);
     g.fillStyle = '#56707f'; g.fillRect(14, 22, 36, 46); g.fillStyle = '#e8e8e8'; g.fillRect(10, 68, 44, 5); g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(16, 24, 12, 42);
   });
-  const wallM = new THREE.MeshStandardMaterial({ map: winTex, vertexColors: true, roughness: .9, side: THREE.DoubleSide });
+  const litTex = tex(64, 96, g => { g.fillStyle = '#000'; g.fillRect(0, 0, 64, 96); g.fillStyle = '#ffd890'; g.fillRect(14, 22, 36, 46); });
+  const wallM = new THREE.MeshStandardMaterial({ map: winTex, vertexColors: true, roughness: .9, side: THREE.DoubleSide, emissive: '#ffffff', emissiveMap: litTex, emissiveIntensity: 0 });
+  wallM.userData.base = .5; NIGHT.mats.push(wallM);
   const roofM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95, side: THREE.DoubleSide });
   const CH = 180; const chunks = new Map<string, { wp: number[]; wu: number[]; wc: number[]; rp: number[]; rc: number[] }>();
   const col = new THREE.Color();

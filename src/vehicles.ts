@@ -25,8 +25,8 @@ function lights(g: THREE.Object3D, hw: number, y: number, zf: number, zr: number
   for (const s of [-1, 1]) { box(g, .38, .16, .05, mat('#fffbe6', { emissive: '#fff4c2', emissiveIntensity: .6 }), s * (hw - .3), y, zf); box(g, .14, .4, .05, mat('#c1121f', { emissive: '#7a0b12', emissiveIntensity: .5 }), s * (hw - .08), y + .2, zr); }
 }
 
-export type VehKind = 'vw' | 'ford' | 'tucson' | 'c3';
-export const VEH_NAMES: Record<VehKind, string> = { vw: 'Siyah VW Transporter', ford: 'Ford Transit Panelvan', tucson: 'Hyundai Tucson', c3: 'Citroën C3' };
+export type VehKind = 'vw' | 'ford' | 'tucson' | 'c3' | 'taxi' | 'police' | 'car';
+export const VEH_NAMES: Record<VehKind, string> = { vw: 'Siyah VW Transporter', ford: 'Ford Transit Panelvan', tucson: 'Hyundai Tucson', c3: 'Citroën C3', taxi: 'Taksi', police: 'Polis aracı', car: 'Otomobil' };
 
 function buildVW(g: THREE.Group, front: THREE.Group[]) {
   const black = mat('#0d0f12', { roughness: .25, metalness: .55 }), chrome = mat('#cfd3d6', { metalness: .9, roughness: .2 });
@@ -74,11 +74,18 @@ export class Vehicle {
   x = 0; z = 0; h = 0; v = 0; steer = 0;
   driver: string | null = null; driverName = ''; remoteAt = 0; lastBy = '';
   circles: number[]; r: number; maxV: number; wheelBase: number; len: number;
-  plate: THREE.Sprite | null = null;
+  plate: THREE.Sprite | null = null; siren: THREE.Mesh[] = []; ai = false;
   constructor(public id: VehKind, public drivable: boolean, scene: THREE.Scene) {
     if (id === 'vw') { buildVW(this.body, this.front); this.circles = [-1.6, 0, 1.6]; this.r = .98; this.maxV = 19; this.wheelBase = 3.0; this.len = 4.9; }
     else if (id === 'ford') { buildFord(this.body, this.front); this.circles = [-2.3, -.8, .8, 2.4]; this.r = 1.04; this.maxV = 17; this.wheelBase = 3.75; this.len = 6.4; }
     else if (id === 'tucson') { buildCar(this.body, '#8d9296', 4.5, 1.65); this.circles = [-1.4, 0, 1.4]; this.r = .93; this.maxV = 0; this.wheelBase = 2.7; this.len = 4.5; }
+    else if (id === 'taxi') { buildCar(this.body, '#f6c400', 4.4, 1.5); box(this.body, .5, .2, .3, '#222', 0, 1.6, -.2); this.circles = [-1.3, 0, 1.3]; this.r = .9; this.maxV = 0; this.wheelBase = 2.6; this.len = 4.4; }
+    else if (id === 'police') {
+      buildCar(this.body, '#f4f6f8', 4.6, 1.55); box(this.body, 1.82, .22, 4.62, '#1d4ed8', 0, .78, 0);
+      this.siren = [box(this.body, .5, .16, .3, mat('#ff2a2a', { emissive: '#ff0000', emissiveIntensity: 1 }), -.3, 1.64, -.2), box(this.body, .5, .16, .3, mat('#2a6bff', { emissive: '#0040ff', emissiveIntensity: 1 }), .3, 1.64, -.2)];
+      this.circles = [-1.4, 0, 1.4]; this.r = .92; this.maxV = 0; this.wheelBase = 2.7; this.len = 4.6;
+    }
+    else if (id === 'car') { buildCar(this.body, ['#b91c1c', '#1e3a8a', '#e5e7eb', '#374151', '#15803d'][Math.floor(Math.random() * 5)], 4.3, 1.5); this.circles = [-1.3, 0, 1.3]; this.r = .9; this.maxV = 0; this.wheelBase = 2.6; this.len = 4.3; }
     else { buildCar(this.body, '#d8c7a4', 4.0, 1.5); this.circles = [-1.2, 0, 1.2]; this.r = .88; this.maxV = 0; this.wheelBase = 2.5; this.len = 4; }
     this.group.add(this.body); scene.add(this.group);
   }
@@ -99,14 +106,14 @@ export class Vehicle {
     this.h += this.v / this.wheelBase * Math.tan(this.steer * maxA) * dt * (inp.hand && Math.abs(this.v) > 4 ? 1.6 : 1);
     this.x += Math.sin(this.h) * this.v * dt; this.z += Math.cos(this.h) * this.v * dt;
     // çarpışma
-    let impact = 0, ped = false;
+    let impact = 0, ped = false, hitVeh: Vehicle | null = null;
     const fx = Math.sin(this.h), fz = Math.cos(this.h);
     for (let i = 0; i < this.circles.length; i++) {
       const p = this.circlePos(i), q = { x: p.x, z: p.z };
       let push = world.push(q, this.r);
       for (const o of others) if (o !== this) for (let k = 0; k < o.circles.length; k++) {
         const c = o.circlePos(k), dx = q.x - c.x, dz = q.z - c.z, d = Math.hypot(dx, dz), m = this.r + o.r;
-        if (d < m && d > 1e-4) { const pu = (m - d) / d; q.x += dx * pu; q.z += dz * pu; push = { x: push.x + dx * pu, z: push.z + dz * pu }; }
+        if (d < m && d > 1e-4) { hitVeh = o; const pu = (m - d) / d; q.x += dx * pu; q.z += dz * pu; push = { x: push.x + dx * pu, z: push.z + dz * pu }; }
       }
       const pl = Math.hypot(push.x, push.z);
       if (pl > 1e-4) {
@@ -122,6 +129,6 @@ export class Vehicle {
     }
     this.sync();
     for (const w of this.body.children) if (w instanceof THREE.Group) w.children[0].rotation.x += this.v * dt / .36;
-    return { impact, ped };
+    return { impact, ped, hitVeh };
   }
 }
