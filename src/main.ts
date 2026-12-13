@@ -2,10 +2,9 @@ import './styles.css';
 import * as THREE from 'three';
 import { World, isInsideMarket, mat } from './world';
 import { Avatar, Npc } from './avatar';
-import { Net, getConfig, setConfig, localPlayers, type PosMsg, type PresenceMeta, type NetMode } from './net';
+import { Net, localPlayers, type PosMsg, type PresenceMeta, type NetMode } from './net';
 import { Audio } from './audio';
 import { TASKS, TASK_BY_ID, CATEGORY_META, HELPS, HELP_COOLDOWN, MAX_ACTIVE, RANKS, rankOf, keyOf, today, fmt, esc, blankPlayer, taskDuration, type PlayerData, type Task, type Category } from './data';
-import schemaSql from '../supabase/schema.sql?raw';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -42,12 +41,13 @@ interface Peer { av: Avatar; buf: { at: number; x: number; z: number; ry: number
 const peers = new Map<string, Peer>();
 const net = new Net({
   rows(rows) { players.clear(); for (const r of rows) players.set(r.id, r); renderAll(); renderKnown(); },
-  row(r) { if (me && r.id === me.id) return; players.set(r.id, r); renderPanelSoon(); },
+  row(r) { if (me && r.id === me.id) return; players.set(r.id, r); syncPeers(); renderPanelSoon(); },
   pos(m) { onPos(m); },
   emote(id, e) { const p = peers.get(id); if (p) { p.av.showEmote(e); audio.play('emote'); } },
   presence(list) { online = list; syncPeers(); renderPanelSoon(); $('onlineCount').textContent = String(Math.max(1, list.length)); },
   status(text, mode: NetMode) { $('connStatus').textContent = text; if (me) toast(text, mode === 'online' ? 2500 : 3500); },
 });
+net.setPositionProvider(() => ({ x: P.x, z: P.z, ry: hero.group.rotation.y }));
 function peerFor(id: string) {
   let p = peers.get(id);
   if (!p) {
@@ -67,7 +67,13 @@ function onPos(m: PosMsg) {
 }
 function syncPeers() {
   const ids = new Set(online.map(o => o.id));
-  for (const o of online) { if (!me || o.id === me.id) continue; const p = peers.get(o.id); if (p) { p.meta = o; const r = rankOf(o.points); p.av.setPlate(o.name, r.rank.name, r.rank.color); } }
+  for (const o of online) {
+    if (!me || o.id === me.id) continue;
+    // Avatar yalnızca konum yayını gelince oluşuyordu: hareketsiz duran oyuncu, sonradan girene görünmüyordu.
+    let p = peers.get(o.id);
+    if (!p && typeof o.x === 'number' && typeof o.z === 'number') { p = peerFor(o.id); p.av.group.position.set(o.x, 0, o.z); p.av.group.rotation.y = o.ry ?? 0; p.last = performance.now(); }
+    if (!p) { const row = players.get(o.id); if (row?.pos) { p = peerFor(o.id); p.av.group.position.set(row.pos.x, 0, row.pos.z); p.av.group.rotation.y = row.pos.ry; } }
+    if (p) { p.meta = o; const r = rankOf(o.points); p.av.setPlate(o.name, r.rank.name, r.rank.color); } }
   for (const [id, p] of peers) if (!ids.has(id)) { p.av.dispose(); peers.delete(id); }
 }
 const INTERP = 140;
@@ -310,16 +316,6 @@ $('btnOnline').onclick = () => { $('panel').classList.remove('closed'); ($('tabs
 $('btnExit').onclick = () => { void logout(); };
 for (const b of document.querySelectorAll<HTMLButtonElement>('#emotes button')) b.onclick = () => emote(b.dataset.emote!);
 if (innerWidth < 820) $('panel').classList.add('closed');
-
-// ---------- Ayarlar ----------
-($('sqlCode') as HTMLTextAreaElement).value = schemaSql;
-function openSettings() { const c = getConfig(); ($('sbUrl') as HTMLInputElement).value = c.url; ($('sbKey') as HTMLInputElement).value = c.key; $('settingsInfo').textContent = 'Kaynak: ' + ({ env: 'build ortam değişkenleri (VITE_SUPABASE_*)', local: 'bu tarayıcıda kayıtlı ayar', none: 'ayarlanmadı — çevrimdışı mod' }[c.source]) + '. Bilgiler sadece bu tarayıcıda saklanır.'; $('settingsModal').classList.remove('hide'); }
-$('openSettings').onclick = openSettings; $('btnSettings').onclick = openSettings;
-$('closeSettings').onclick = () => $('settingsModal').classList.add('hide');
-$('copySql').onclick = () => { void navigator.clipboard?.writeText(schemaSql); toast('SQL panoya kopyalandı'); };
-$('saveSettings').onclick = async () => { setConfig(($('sbUrl') as HTMLInputElement).value.trim(), ($('sbKey') as HTMLInputElement).value.trim()); $('settingsModal').classList.add('hide'); await reconnect(); };
-$('clearSettings').onclick = async () => { setConfig('', ''); $('settingsModal').classList.add('hide'); await reconnect(); };
-async function reconnect() { const wasIn = me; if (wasIn) { persist(true); await net.leave(); } await net.start(); if (wasIn) { players.set(wasIn.id, wasIn); await net.join(metaOf()); void net.save(wasIn); renderAll(); } }
 
 // ---------- Giriş ----------
 function renderKnown() {

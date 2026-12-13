@@ -23,28 +23,10 @@
     </form>
     <div class="err" id="loginErr"></div>
     <div class="known" id="knownPlayers"></div>
-    <div class="note"><span id="connStatus">Bağlantı kontrol ediliyor…</span><button type="button" class="ghost sm" id="openSettings">⚙️ Sunucu / DB</button></div>
+    <div class="note"><span id="connStatus">Bağlantı kontrol ediliyor…</span></div>
   </div>
 </section>
 
-<div id="settingsModal" class="modal hide" role="dialog" aria-modal="true">
-  <div class="box">
-    <h2>Çok Oyunculu Sunucu (Supabase)</h2>
-    <p class="mut" id="settingsInfo">Build sırasında VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY verilmediyse buradan girebilirsin. Bilgiler sadece bu tarayıcıda saklanır.</p>
-    <label for="sbUrl">Supabase Project URL</label>
-    <input id="sbUrl" placeholder="https://xxxx.supabase.co" />
-    <label for="sbKey">Supabase anon (public) key</label>
-    <input id="sbKey" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..." />
-    <label for="sqlCode">SQL Editor'de 1 kez çalıştır (supabase/schema.sql)</label>
-    <textarea id="sqlCode" readonly></textarea>
-    <div class="acts">
-      <button type="button" class="ok" id="saveSettings">Kaydet &amp; Bağlan</button>
-      <button type="button" class="dark" id="copySql">SQL Kopyala</button>
-      <button type="button" class="ghost" id="clearSettings">Çevrimdışı moda dön</button>
-      <button type="button" class="ghost" id="closeSettings">Kapat</button>
-    </div>
-  </div>
-</div>
 
 <div id="hud" class="hide">
   <div class="card me">
@@ -59,7 +41,6 @@
     <button id="btnPanel" title="Görevler (Tab)">📋</button>
     <button id="btnCam" title="Kamera (V)">🎥</button>
     <button id="btnSound" title="Ses (M)">🔊</button>
-    <button id="btnSettings" title="Sunucu ayarları">⚙️</button>
     <button id="btnExit" title="Çıkış">🚪</button>
   </div>
   <canvas id="minimap" width="200" height="200" aria-label="Mini harita"></canvas>

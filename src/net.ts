@@ -2,7 +2,7 @@ import { createClient, type SupabaseClient, type RealtimeChannel } from '@supaba
 import { type PlayerData, rankOf, today, colorFor } from './data';
 
 export interface PosMsg { id: string; x: number; y: number; z: number; ry: number; s: number; w: number; t: string }
-export interface PresenceMeta { id: string; name: string; rank: string; color: string; points: number; at: number }
+export interface PresenceMeta { id: string; name: string; rank: string; color: string; points: number; at: number; x?: number; z?: number; ry?: number }
 export type NetMode = 'offline' | 'online';
 export interface NetHandlers {
   rows(rows: PlayerData[]): void;
@@ -17,7 +17,9 @@ interface Row {
   active: string[] | null; progress: Record<string, { s: number; t: number }> | null; log: PlayerData['log'] | null; day: string | null; day_done: number | null;
   pos_x: number | null; pos_y: number | null; pos_z: number | null; rot_y: number | null; color: string | null; updated_at: string | null; owner_id?: string | null;
 }
-const LS_PLAYERS = 'pm3_players', LS_CFG = 'pm3_supabase';
+const LS_PLAYERS = 'pm3_players';
+export function localPlayers(): Record<string, PlayerData> { try { return JSON.parse(localStorage.getItem(LS_PLAYERS) || '{}'); } catch { return {}; } }
+function saveLocal(p: PlayerData) { const all = localPlayers(); all[p.id] = p; try { localStorage.setItem(LS_PLAYERS, JSON.stringify(all)); } catch { /* dolu */ } }
 
 export function fromRow(r: Row): PlayerData {
   return {
@@ -35,16 +37,6 @@ export function toRow(p: PlayerData) {
   };
 }
 
-export function getConfig(): { url: string; key: string; source: 'env' | 'local' | 'none' } {
-  try { const c = JSON.parse(localStorage.getItem(LS_CFG) || 'null'); if (c?.url && c?.key) return { url: c.url, key: c.key, source: 'local' }; } catch { /* yok */ }
-  const url = import.meta.env.VITE_SUPABASE_URL, key = import.meta.env.VITE_SUPABASE_ANON_KEY;
-  if (url && key) return { url, key, source: 'env' };
-  return { url: '', key: '', source: 'none' };
-}
-export function setConfig(url: string, key: string) { if (url && key) localStorage.setItem(LS_CFG, JSON.stringify({ url, key })); else localStorage.removeItem(LS_CFG); }
-export function localPlayers(): Record<string, PlayerData> { try { return JSON.parse(localStorage.getItem(LS_PLAYERS) || '{}'); } catch { return {}; } }
-function saveLocal(p: PlayerData) { const all = localPlayers(); all[p.id] = p; try { localStorage.setItem(LS_PLAYERS, JSON.stringify(all)); } catch { /* dolu */ } }
-
 export class Net {
   mode: NetMode = 'offline';
   uid: string | null = null;
@@ -56,12 +48,19 @@ export class Net {
   private meta: PresenceMeta | null = null;
   private localPeers = new Map<string, PresenceMeta & { seen: number }>();
   private hb = 0;
+  private hbOnline = 0;
+  private posOf: (() => { x: number; z: number; ry: number }) | null = null;
+  /** Kendi güncel konumumuzu bildirir (presence ile geç katılanlara iletilir) */
+  setPositionProvider(f: () => { x: number; z: number; ry: number }) { this.posOf = f; }
+  private withPos(m: PresenceMeta): PresenceMeta { if (!this.posOf) return m; const p = this.posOf(); return { ...m, x: +p.x.toFixed(2), z: +p.z.toFixed(2), ry: +p.ry.toFixed(2) }; }
   constructor(private h: NetHandlers) {}
 
   async start() {
     await this.stop();
-    const cfg = getConfig();
-    if (cfg.source === 'none') return this.startOffline('Çevrimdışı mod — Supabase ayarlanmadı (aynı tarayıcıdaki sekmeler birbirini görür)');
+    // Bağlantı bilgileri yalnızca build ortam değişkenlerinden gelir (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY)
+    try { localStorage.removeItem('pm3_supabase'); } catch { /* eski tarayıcı ayarı */ }
+    const cfg = { url: (import.meta.env.VITE_SUPABASE_URL ?? '').trim(), key: (import.meta.env.VITE_SUPABASE_ANON_KEY ?? '').trim() };
+    if (!cfg.url || !cfg.key) return this.startOffline('Çevrimdışı mod — Supabase ayarlanmadı (aynı tarayıcıdaki sekmeler birbirini görür)');
     try {
       this.h.status('Supabase\'e bağlanılıyor…', 'offline');
       this.sb = createClient(cfg.url, cfg.key, { auth: { persistSession: true, storageKey: 'pm3-auth' }, realtime: { params: { eventsPerSecond: 30 } } });
@@ -136,14 +135,25 @@ export class Net {
     return { row: localPlayers()[id] ?? null, foreign: false };
   }
   async join(meta: PresenceMeta) {
-    this.meta = meta;
+    this.meta = this.withPos(meta);
+    this.startHeartbeat();
     if (this.mode === 'online') { if (this.subscribed) await this.ch?.track(meta); }
     else { this.bc?.postMessage({ k: 'hb', d: meta }); this.emitPresence(); }
   }
   async updateMeta(meta: PresenceMeta) {
-    const prev = this.meta; this.meta = meta;
+    const prev = this.meta; this.meta = this.withPos(meta);
     if (prev && prev.rank === meta.rank && prev.points === meta.points && prev.name === meta.name) return;
     if (this.mode === 'online') { if (this.subscribed) await this.ch?.track(meta); } else this.bc?.postMessage({ k: 'hb', d: meta });
+  }
+  /** Düzenli presence güncellemesi: konum taşır ve kaçırılmış ayrılmaları temizler */
+  private startHeartbeat() {
+    clearInterval(this.hbOnline);
+    this.hbOnline = window.setInterval(() => {
+      if (!this.meta) return;
+      this.meta = this.withPos(this.meta);
+      if (this.mode === 'online') { if (this.subscribed) void this.ch?.track(this.meta); }
+      else this.bc?.postMessage({ k: 'hb', d: this.meta });
+    }, 4000);
   }
   sendPos(m: PosMsg) {
     if (this.mode === 'online') { if (this.subscribed) void this.ch?.send({ type: 'broadcast', event: 'pos', payload: m }); }
@@ -165,12 +175,13 @@ export class Net {
     return true;
   }
   async leave() {
+    clearInterval(this.hbOnline);
     if (this.mode === 'online') await this.ch?.untrack(); else if (this.meta) this.bc?.postMessage({ k: 'bye', d: this.meta.id });
     this.meta = null;
   }
   async stop() {
     try { if (this.ch && this.sb) await this.sb.removeChannel(this.ch); } catch { /* yoksay */ }
-    this.ch = null; this.subscribed = false; this.sb = null;
+    this.ch = null; this.subscribed = false; this.sb = null; clearInterval(this.hbOnline);
     if (this.bc) { this.bc.close(); this.bc = null; }
     clearInterval(this.hb); this.localPeers.clear();
   }

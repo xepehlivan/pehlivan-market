@@ -29,7 +29,7 @@ cp .env.example .env    # VITE_SUPABASE_URL ve VITE_SUPABASE_ANON_KEY yaz (iste�
 npm run dev             # http://localhost:5173
 npm run build           # dist/ (tsc --noEmit + vite build)
 ```
-Ortam değişkeni verilmezse oyundaki **⚙️ Sunucu / DB** penceresinden URL ve anon key girilebilir (sadece o tarayıcıda saklanır).
+Bağlantı bilgileri yalnızca bu build ortam değişkenlerinden okunur; oyun içinde sunucu ayarı yoktur. Değişkenler yoksa (ör. yerel geliştirme) oyun sessizce **çevrimdışı modda** çalışır.
 
 ## Supabase kurulumu
 1. supabase.com'da ücretsiz proje aç.
@@ -52,7 +52,7 @@ Ortam değişkeni verilmezse oyundaki **⚙️ Sunucu / DB** penceresinden URL v
 
 ## Klasör yapısı
 ```
-index.html            HUD, giriş ve ayar pencereleri
+index.html            HUD ve giriş ekranı
 src/main.ts           oyun döngüsü, kamera, girdi, görev mantığı, HUD, mini harita
 src/world.ts          açık dünya (market, sokaklar, park, hal, toptancı, banka/kargo/fatura), çarpışma
 src/avatar.ts         stilize karakterler, isim/rütbe etiketleri, emote, NPC'ler
