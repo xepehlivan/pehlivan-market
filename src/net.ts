@@ -2,8 +2,9 @@ import { createClient, type SupabaseClient, type RealtimeChannel } from '@supaba
 import { type PlayerData, rankOf, today, colorFor } from './data';
 
 export interface PosMsg { id: string; x: number; y: number; z: number; ry: number; s: number; w: number; t: string }
-export interface PresenceMeta { id: string; name: string; rank: string; color: string; points: number; at: number; x?: number; z?: number; ry?: number }
+export interface PresenceMeta { id: string; name: string; rank: string; color: string; points: number; at: number }
 export type NetMode = 'offline' | 'online';
+export type ConnState = 'connecting' | 'connected' | 'disconnected' | 'offline';
 export interface NetHandlers {
   rows(rows: PlayerData[]): void;
   row(row: PlayerData): void;
@@ -11,6 +12,9 @@ export interface NetHandlers {
   emote(id: string, e: string): void;
   presence(list: PresenceMeta[]): void;
   status(text: string, mode: NetMode): void;
+  conn(state: ConnState): void;
+  /** Kanala yeni biri katıldı: konumumuzu hemen yayınla ki bizi görsün */
+  peerJoined(id: string): void;
 }
 interface Row {
   id: string; name: string; points: number; rank: string; done: number; completed: string[] | null; task_counts: Record<string, number> | null;
@@ -37,33 +41,48 @@ export function toRow(p: PlayerData) {
   };
 }
 
+/*
+ * ÖNEMLİ — Supabase Realtime presence sınırı:
+ * İstemci başına presence olayı sayısı sınırlıdır (~10-12 olay / ~45 sn'yi aşınca sunucu
+ * "Client presence rate limit exceeded" diyip kanalı kapatır). Bu yüzden presence'a SADECE
+ * kimlik bilgisi (id, isim, rütbe, renk, puan) yazılır; konum 10 Hz Broadcast ile gider.
+ * Presence güncellemesi en fazla 8 sn'de bir ve yalnızca değişiklik / seyrek yenileme için yapılır.
+ */
+const TRACK_MIN_GAP = 8000, TRACK_REFRESH = 45000;
+
 export class Net {
   mode: NetMode = 'offline';
+  conn: ConnState = 'connecting';
   uid: string | null = null;
   canWrite = false;
   private sb: SupabaseClient | null = null;
   private ch: RealtimeChannel | null = null;
   private bc: BroadcastChannel | null = null;
-  private subscribed = false;
+  private joined = false;
   private meta: PresenceMeta | null = null;
   private localPeers = new Map<string, PresenceMeta & { seen: number }>();
   private hb = 0;
-  private hbOnline = 0;
-  private posOf: (() => { x: number; z: number; ry: number }) | null = null;
-  /** Kendi güncel konumumuzu bildirir (presence ile geç katılanlara iletilir) */
-  setPositionProvider(f: () => { x: number; z: number; ry: number }) { this.posOf = f; }
-  private withPos(m: PresenceMeta): PresenceMeta { if (!this.posOf) return m; const p = this.posOf(); return { ...m, x: +p.x.toFixed(2), z: +p.z.toFixed(2), ry: +p.ry.toFixed(2) }; }
+  private gen = 0;            // her kanal kurulumunda artar; eski kanalların geri çağrıları yok sayılır
+  private retry = 0;
+  private retryT = 0;
+  private lastTrack = 0;
+  private trackT = 0;
+  private known = new Set<string>();
+  private listening = false;
   constructor(private h: NetHandlers) {}
+
+  private setConn(s: ConnState) { if (this.conn !== s) { this.conn = s; this.h.conn(s); } }
 
   async start() {
     await this.stop();
     // Bağlantı bilgileri yalnızca build ortam değişkenlerinden gelir (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY)
     try { localStorage.removeItem('pm3_supabase'); } catch { /* eski tarayıcı ayarı */ }
-    const cfg = { url: (import.meta.env.VITE_SUPABASE_URL ?? '').trim(), key: (import.meta.env.VITE_SUPABASE_ANON_KEY ?? '').trim() };
-    if (!cfg.url || !cfg.key) return this.startOffline('Çevrimdışı mod — Supabase ayarlanmadı (aynı tarayıcıdaki sekmeler birbirini görür)');
+    const url = (import.meta.env.VITE_SUPABASE_URL ?? '').trim(), key = (import.meta.env.VITE_SUPABASE_ANON_KEY ?? '').trim();
+    if (!url || !key) return this.startOffline('Çevrimdışı mod — sunucu ayarlanmadı (aynı tarayıcıdaki sekmeler birbirini görür)');
     try {
-      this.h.status('Supabase\'e bağlanılıyor…', 'offline');
-      this.sb = createClient(cfg.url, cfg.key, { auth: { persistSession: true, storageKey: 'pm3-auth' }, realtime: { params: { eventsPerSecond: 30 } } });
+      this.setConn('connecting');
+      this.h.status('Sunucuya bağlanılıyor…', 'offline');
+      this.sb = createClient(url, key, { auth: { persistSession: true, storageKey: 'pm3-auth' }, realtime: { params: { eventsPerSecond: 30 } } });
       const { data: s } = await this.sb.auth.getSession();
       this.uid = s.session?.user.id ?? null;
       if (!this.uid) {
@@ -75,25 +94,81 @@ export class Net {
       if (error) throw error;
       this.mode = 'online';
       const rows = (data as Row[]).map(fromRow); this.h.rows(rows);
-      this.ch = this.sb.channel('pehlivan-market-world', { config: { broadcast: { self: false, ack: false }, presence: { key: 'p-' + Math.random().toString(36).slice(2, 10) } } });
-      this.ch
-        .on('broadcast', { event: 'pos' }, ({ payload }) => this.h.pos(payload as PosMsg))
-        .on('broadcast', { event: 'emote' }, ({ payload }) => this.h.emote((payload as { id: string }).id, (payload as { e: string }).e))
-        .on('presence', { event: 'sync' }, () => this.emitPresence())
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'players' }, (pl) => { const r = pl.new as Row; if (r && r.id) this.h.row(fromRow(r)); })
-        .subscribe((st) => {
-          if (st === 'SUBSCRIBED') { this.subscribed = true; if (this.meta) void this.ch?.track(this.meta); this.h.status('🟢 Canlı sunucu bağlı · ' + rows.length + ' kayıtlı oyuncu' + (this.canWrite ? '' : ' · ⚠️ anonim giriş kapalı, puanlar yerel'), 'online'); }
-          else if (st === 'CHANNEL_ERROR' || st === 'TIMED_OUT') this.h.status('⚠️ Canlı kanal bağlantı sorunu, yeniden deneniyor…', 'online');
-        });
-      this.h.status('🟢 Supabase bağlı · ' + rows.length + ' kayıtlı oyuncu', 'online');
+      this.openChannel();
+      this.armLifecycle();
+      this.h.status('Sunucuya bağlanıldı · ' + rows.length + ' kayıtlı oyuncu', 'online');
     } catch (e) {
-      console.warn('[net] Supabase hatası', e);
+      console.warn('[net] bağlantı hatası', e);
       await this.stop();
-      this.startOffline('⚠️ Sunucuya bağlanılamadı — çevrimdışı mod (' + ((e as Error)?.message ?? 'hata') + ')');
+      this.startOffline('Sunucuya bağlanılamadı — çevrimdışı mod');
     }
   }
+
+  // ---- Realtime kanalı: kurulum, otomatik yeniden bağlanma ----
+  private async freshAuth() {
+    if (!this.sb) return;
+    try { const { data } = await this.sb.auth.getSession(); const t = data.session?.access_token; if (t) await this.sb.realtime.setAuth(t); } catch { /* yoksay */ }
+  }
+  private openChannel() {
+    if (!this.sb) return;
+    const gen = ++this.gen;
+    if (this.ch) { const old = this.ch; this.ch = null; void this.sb.removeChannel(old).catch(() => undefined); }
+    this.joined = false; this.known.clear();
+    this.setConn('connecting');
+    const ch = this.sb.channel('pehlivan-market-world', { config: { broadcast: { self: false, ack: false }, presence: { key: 'p-' + Math.random().toString(36).slice(2, 10) } } });
+    this.ch = ch;
+    ch
+      .on('broadcast', { event: 'pos' }, ({ payload }) => { if (gen === this.gen) this.h.pos(payload as PosMsg); })
+      .on('broadcast', { event: 'emote' }, ({ payload }) => { if (gen === this.gen) this.h.emote((payload as { id: string }).id, (payload as { e: string }).e); })
+      .on('presence', { event: 'sync' }, () => { if (gen === this.gen) this.emitPresence(); })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'players' }, (pl) => { const r = pl.new as Row; if (gen === this.gen && r && r.id) this.h.row(fromRow(r)); })
+      .subscribe((st, err) => {
+        if (gen !== this.gen) return;
+        if (st === 'SUBSCRIBED') {
+          this.joined = true; this.retry = 0; this.setConn('connected');
+          this.lastTrack = 0; this.track(true);
+        } else if (st === 'CHANNEL_ERROR' || st === 'TIMED_OUT' || st === 'CLOSED') {
+          console.warn('[net] kanal durumu', st, err?.message ?? '');
+          this.joined = false; this.setConn('disconnected'); this.scheduleRejoin();
+        }
+      });
+  }
+  private scheduleRejoin(now = false) {
+    if (this.mode !== 'online' || !this.sb) return;
+    clearTimeout(this.retryT);
+    const delay = now ? 0 : Math.min(30000, 1000 * 2 ** this.retry++) + Math.random() * 500;
+    this.retryT = window.setTimeout(async () => { if (this.mode !== 'online') return; await this.freshAuth(); this.openChannel(); }, delay);
+  }
+  private armLifecycle() {
+    if (this.listening) return; this.listening = true;
+    const kick = () => {
+      if (this.mode !== 'online') return;
+      if (!this.channelHealthy()) { this.retry = 0; this.scheduleRejoin(true); }
+      else { this.track(false); }
+    };
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) kick(); });
+    addEventListener('online', kick); addEventListener('focus', kick); addEventListener('pageshow', kick);
+    // bekçi: kanal 'joined' değilse (sessiz kopma) yeniden kur; seyrek presence yenilemesi
+    window.setInterval(() => {
+      if (this.mode !== 'online') return;
+      if (!this.channelHealthy()) { if (this.conn === 'connected') { this.joined = false; this.setConn('disconnected'); } if (!this.retryT || this.retry === 0) this.scheduleRejoin(); }
+      else if (this.meta && Date.now() - this.lastTrack > TRACK_REFRESH) this.track(true);
+    }, 5000);
+  }
+  private channelHealthy() { return !!this.ch && this.joined && (this.ch as unknown as { state?: string }).state === 'joined'; }
+
+  /** presence güncellemesi (hız sınırlı) */
+  private track(force: boolean) {
+    if (this.mode !== 'online' || !this.joined || !this.meta || !this.ch) return;
+    const wait = TRACK_MIN_GAP - (Date.now() - this.lastTrack);
+    if (wait > 0) { if (force && !this.trackT) this.trackT = window.setTimeout(() => { this.trackT = 0; this.track(true); }, wait + 50); return; }
+    if (!force && Date.now() - this.lastTrack < TRACK_REFRESH) return;
+    this.lastTrack = Date.now();
+    void this.ch.track(this.meta).catch(() => undefined);
+  }
+
   private startOffline(msg: string) {
-    this.mode = 'offline'; this.canWrite = true;
+    this.mode = 'offline'; this.canWrite = true; this.setConn('offline');
     this.h.rows(Object.values(localPlayers()));
     if ('BroadcastChannel' in window) {
       this.bc = new BroadcastChannel('pehlivan-market-local');
@@ -125,6 +200,9 @@ export class Net {
       for (const v of this.localPeers.values()) if (v.id !== this.meta?.id) list.push(v);
     }
     this.h.presence(list);
+    const ids = new Set(list.map(l => l.id));
+    for (const id of ids) if (!this.known.has(id) && id !== this.meta?.id) this.h.peerJoined(id);
+    this.known = ids;
   }
   /** Bu isim başka bir cihaza (anonim kullanıcıya) mı ait? */
   async loadPlayer(id: string): Promise<{ row: PlayerData | null; foreign: boolean }> {
@@ -135,32 +213,22 @@ export class Net {
     return { row: localPlayers()[id] ?? null, foreign: false };
   }
   async join(meta: PresenceMeta) {
-    this.meta = this.withPos(meta);
-    this.startHeartbeat();
-    if (this.mode === 'online') { if (this.subscribed) await this.ch?.track(meta); }
+    this.meta = meta;
+    if (this.mode === 'online') { this.lastTrack = 0; this.track(true); }
     else { this.bc?.postMessage({ k: 'hb', d: meta }); this.emitPresence(); }
   }
   async updateMeta(meta: PresenceMeta) {
-    const prev = this.meta; this.meta = this.withPos(meta);
+    const prev = this.meta; this.meta = meta;
     if (prev && prev.rank === meta.rank && prev.points === meta.points && prev.name === meta.name) return;
-    if (this.mode === 'online') { if (this.subscribed) await this.ch?.track(meta); } else this.bc?.postMessage({ k: 'hb', d: meta });
+    if (this.mode === 'online') this.track(true); else this.bc?.postMessage({ k: 'hb', d: meta });
   }
-  /** Düzenli presence güncellemesi: konum taşır ve kaçırılmış ayrılmaları temizler */
-  private startHeartbeat() {
-    clearInterval(this.hbOnline);
-    this.hbOnline = window.setInterval(() => {
-      if (!this.meta) return;
-      this.meta = this.withPos(this.meta);
-      if (this.mode === 'online') { if (this.subscribed) void this.ch?.track(this.meta); }
-      else this.bc?.postMessage({ k: 'hb', d: this.meta });
-    }, 4000);
-  }
+  get ready() { return this.mode === 'online' && this.joined; }
   sendPos(m: PosMsg) {
-    if (this.mode === 'online') { if (this.subscribed) void this.ch?.send({ type: 'broadcast', event: 'pos', payload: m }); }
+    if (this.mode === 'online') { if (this.joined) void this.ch?.send({ type: 'broadcast', event: 'pos', payload: m }); }
     else this.bc?.postMessage({ k: 'pos', d: m });
   }
   sendEmote(id: string, e: string) {
-    if (this.mode === 'online') { if (this.subscribed) void this.ch?.send({ type: 'broadcast', event: 'emote', payload: { id, e } }); }
+    if (this.mode === 'online') { if (this.joined) void this.ch?.send({ type: 'broadcast', event: 'emote', payload: { id, e } }); }
     else this.bc?.postMessage({ k: 'emote', d: { id, e } });
   }
   private lastErr = 0;
@@ -168,20 +236,21 @@ export class Net {
     p.updatedAt = Date.now(); saveLocal(p);
     if (this.mode === 'online' && this.sb && this.canWrite) {
       const { error } = await this.sb.from('players').upsert(toRow(p), { onConflict: 'id' });
-      if (error && Date.now() - this.lastErr > 15000) { this.lastErr = Date.now(); console.warn('[net] kayıt hatası', error.message); this.h.status('⚠️ Kayıt hatası: ' + error.message, 'online'); }
+      if (error && Date.now() - this.lastErr > 15000) { this.lastErr = Date.now(); console.warn('[net] kayıt hatası', error.message); this.h.status('Kayıt hatası — tekrar denenecek', 'online'); }
       return !error;
     }
     if (this.mode === 'offline') this.bc?.postMessage({ k: 'row', d: p });
     return true;
   }
   async leave() {
-    clearInterval(this.hbOnline);
-    if (this.mode === 'online') await this.ch?.untrack(); else if (this.meta) this.bc?.postMessage({ k: 'bye', d: this.meta.id });
+    clearTimeout(this.trackT); this.trackT = 0;
+    if (this.mode === 'online') { try { await this.ch?.untrack(); } catch { /* yoksay */ } } else if (this.meta) this.bc?.postMessage({ k: 'bye', d: this.meta.id });
     this.meta = null;
   }
   async stop() {
+    this.gen++; clearTimeout(this.retryT); clearTimeout(this.trackT); this.trackT = 0; this.retryT = 0;
     try { if (this.ch && this.sb) await this.sb.removeChannel(this.ch); } catch { /* yoksay */ }
-    this.ch = null; this.subscribed = false; this.sb = null; clearInterval(this.hbOnline);
+    this.ch = null; this.joined = false; this.sb = null;
     if (this.bc) { this.bc.close(); this.bc = null; }
     clearInterval(this.hb); this.localPeers.clear();
   }

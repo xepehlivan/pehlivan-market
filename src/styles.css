@@ -71,3 +71,64 @@ body.touch #joystick,body.touch #mobileAct,body.touch #mobileSprint{display:bloc
   .topright{max-width:calc(100% - 230px)}.topright .pill span+*{display:none}
   #prompt{bottom:190px}#emotes{bottom:12px}
 }
+
+/* ===== Bağlantı göstergesi ===== */
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#22a861;margin-right:7px;vertical-align:middle;box-shadow:0 0 8px rgba(34,168,97,.8)}
+.dot.connecting{background:#ffb020;box-shadow:0 0 8px rgba(255,176,32,.8);animation:blink 1s infinite}
+.dot.disconnected{background:#e5384b;box-shadow:0 0 8px rgba(229,56,75,.8)}
+.dot.offline{background:#8b949e;box-shadow:none}
+@keyframes blink{50%{opacity:.35}}
+#connBar{align-self:center;font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px;background:rgba(229,56,75,.9);color:#fff;pointer-events:none}
+#connBar.wait{background:rgba(255,176,32,.92);color:#1a1a1a}#connBar.off{background:rgba(110,118,127,.9)}
+.mOnly,.sheethead,#sheetBackdrop,#menu{display:none}
+#menu:not(.hide){display:none}
+/* ===== Mobil / dokunmatik düzen (masaüstü aynen kalır) ===== */
+body.mobile{--sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px);--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px)}
+body.mobile .mOnly{display:inline-flex;align-items:center;justify-content:center}
+body.mobile .card.me{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;left:calc(8px + var(--sal));top:calc(8px + var(--sat));width:auto;max-width:calc(100% - 178px - var(--sal) - var(--sar));padding:6px 10px 7px;border-radius:14px}
+body.mobile .brandmini,body.mobile #rankNext{display:none}
+body.mobile .who{flex-direction:row;align-items:center;gap:6px;flex:1 1 auto;min-width:0}
+body.mobile .who b{font-size:14px;max-width:84px}
+body.mobile .badge{font-size:10px;padding:1px 6px;white-space:nowrap}
+body.mobile .pts{display:flex;align-items:baseline;gap:3px;flex:0 0 auto}body.mobile .pts b{display:inline;font-size:16px}body.mobile .pts span{display:inline;font-size:10px}
+body.mobile .rankbar{flex:1 1 100%;height:4px;margin-top:3px}
+body.mobile .topright{right:calc(8px + var(--sar));top:calc(8px + var(--sat));max-width:none;flex-wrap:nowrap;gap:6px}
+body.mobile .topright button{min-height:38px;min-width:38px;padding:0 8px;font-size:16px}
+body.mobile #btnCam,body.mobile #btnSound,body.mobile #btnExit{display:none}
+body.mobile .pill{font-size:13px;padding:0 10px!important}body.mobile .pill .lbl{display:none}body.mobile .dot{margin-right:5px}
+body.mobile #connBar{position:fixed;right:calc(8px + var(--sar));top:calc(52px + var(--sat));font-size:11px;padding:3px 8px}
+body.mobile #minimap{left:calc(8px + var(--sal));top:calc(64px + var(--sat));width:78px;height:78px;border-width:2px;opacity:.92}
+body.mobile.nomap #minimap{display:none}
+body.mobile #targetInfo{left:calc(94px + var(--sal));top:calc(66px + var(--sat));transform:none;max-width:calc(100% - 110px - var(--sal));font-size:12px;padding:5px 10px;text-align:left;bottom:auto}
+body.mobile.nomap #targetInfo{left:calc(8px + var(--sal));top:calc(64px + var(--sat));max-width:calc(100% - 24px)}
+body.mobile #hint,body.mobile #emotes{display:none}
+body.mobile #joystick{display:block;left:calc(16px + var(--sal));bottom:calc(20px + var(--sab));width:132px;height:132px}
+body.mobile #mobileAct{display:block;right:calc(18px + var(--sar));bottom:calc(28px + var(--sab));width:80px;height:80px}
+body.mobile #mobileSprint{display:block;right:calc(30px + var(--sar));bottom:calc(122px + var(--sab));width:56px;height:56px}
+body.mobile #prompt{bottom:calc(168px + var(--sab));min-width:0;width:calc(100% - 32px);max-width:440px;font-size:13px;padding:8px 12px}
+body.mobile #toasts{top:calc(150px + var(--sat))}
+body.mobile .toast{font-size:13px;padding:8px 14px}
+/* Görev paneli: alttan açılan sayfa; açıkken kontroller gizlenir */
+body.mobile #panel{position:fixed;left:0;right:0;top:auto;bottom:0;width:100%;height:min(80%,620px);border-radius:18px 18px 0 0;z-index:25;padding-bottom:var(--sab);background:rgba(20,23,28,.97)}
+body.mobile .sheethead{display:flex;align-items:center;justify-content:space-between;padding:6px 8px 6px 14px;border-bottom:1px solid var(--line);font-size:15px}
+body.mobile .sheethead button{min-height:40px;background:rgba(255,255,255,.1)}
+body.mobile #sheetBackdrop{display:block;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:24}
+body.mobile:not(.sheet-open) #sheetBackdrop{display:none}
+body.mobile.sheet-open #joystick,body.mobile.sheet-open #mobileAct,body.mobile.sheet-open #mobileSprint,body.mobile.sheet-open #prompt,body.mobile.sheet-open #minimap,body.mobile.sheet-open #targetInfo{display:none!important}
+body.mobile #panel.closed{display:none}
+body.mobile .tabs button{min-height:44px}
+body.mobile .tk button{min-height:38px;font-size:13px;padding:0 14px}
+/* ☰ menü */
+body.mobile #menu:not(.hide){display:grid;gap:6px;position:fixed;right:calc(8px + var(--sar));top:calc(52px + var(--sat));width:min(250px,calc(100% - 16px));z-index:30;padding:8px;background:rgba(20,23,28,.96);border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 30px rgba(0,0,0,.5)}
+#menu button{min-height:42px;text-align:left;font-size:14px}#menu .danger{background:rgba(200,32,47,.6)}
+#menu .emorow{display:flex;gap:6px;justify-content:space-between}#menu .emorow button{flex:1;text-align:center;padding:0;font-size:20px}
+/* Yatay telefon */
+body.mobile.landscape .card.me{max-width:calc(46% - var(--sal))}
+body.mobile.landscape #minimap{width:64px;height:64px;top:calc(60px + var(--sat))}
+body.mobile.landscape #targetInfo{left:calc(80px + var(--sal));top:calc(8px + var(--sat));left:50%;transform:translateX(-50%);max-width:34%;text-align:center}
+body.mobile.landscape #joystick{width:116px;height:116px;bottom:calc(14px + var(--sab))}
+body.mobile.landscape #mobileAct{bottom:calc(16px + var(--sab));width:72px;height:72px}
+body.mobile.landscape #mobileSprint{bottom:calc(98px + var(--sab));right:calc(26px + var(--sar));width:50px;height:50px}
+body.mobile.landscape #prompt{bottom:calc(12px + var(--sab));width:min(42%,380px)}
+body.mobile.landscape #toasts{top:calc(56px + var(--sat))}
+body.mobile.landscape #panel{left:auto;right:0;top:0;bottom:0;height:100%;width:min(54%,460px);border-radius:18px 0 0 18px}

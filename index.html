@@ -37,15 +37,26 @@
     <small id="rankNext" class="mut"></small>
   </div>
   <div class="topright">
-    <button id="btnOnline" class="pill" title="Çevrimiçi oyuncular">🟢 <span id="onlineCount">1</span> çevrimiçi</button>
+    <span id="connBar" class="hide"></span>
+    <button id="btnOnline" class="pill" title="Çevrimiçi oyuncular"><i id="connDot" class="dot connecting"></i><span id="onlineCount">1</span><span class="lbl"> çevrimiçi</span></button>
     <button id="btnPanel" title="Görevler (Tab)">📋</button>
     <button id="btnCam" title="Kamera (V)">🎥</button>
     <button id="btnSound" title="Ses (M)">🔊</button>
     <button id="btnExit" title="Çıkış">🚪</button>
+    <button id="menuBtn" class="mOnly" title="Menü" aria-label="Menü" aria-expanded="false">☰</button>
   </div>
+  <div id="menu" class="hide" role="menu">
+    <button data-act="cam">🎥 Kamera modu</button>
+    <button data-act="sound" id="menuSound">🔊 Ses</button>
+    <button data-act="map">🗺️ Mini harita</button>
+    <div class="emorow"><button data-emote="👋">👋</button><button data-emote="👍">👍</button><button data-emote="😄">😄</button><button data-emote="☕">☕</button><button data-emote="🙋">🙋</button></div>
+    <button data-act="exit" class="danger">🚪 Çıkış</button>
+  </div>
+  <div id="sheetBackdrop"></div>
   <canvas id="minimap" width="200" height="200" aria-label="Mini harita"></canvas>
   <div id="targetInfo" class="hide"></div>
   <aside id="panel">
+    <div class="sheethead"><b>📋 Görevler</b><button id="panelClose" aria-label="Kapat">✕ Kapat</button></div>
     <div class="tabs" id="tabs">
       <button data-t="tasks" aria-pressed="true">Görevler</button>
       <button data-t="board" aria-pressed="false">Sıralama</button>

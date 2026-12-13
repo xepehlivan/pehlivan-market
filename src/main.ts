@@ -2,13 +2,17 @@ import './styles.css';
 import * as THREE from 'three';
 import { World, isInsideMarket, mat } from './world';
 import { Avatar, Npc } from './avatar';
-import { Net, localPlayers, type PosMsg, type PresenceMeta, type NetMode } from './net';
+import { Net, localPlayers, type PosMsg, type PresenceMeta, type NetMode, type ConnState } from './net';
 import { Audio } from './audio';
 import { TASKS, TASK_BY_ID, CATEGORY_META, HELPS, HELP_COOLDOWN, MAX_ACTIVE, RANKS, rankOf, keyOf, today, fmt, esc, blankPlayer, taskDuration, type PlayerData, type Task, type Category } from './data';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 if (isTouch) document.body.classList.add('touch');
+// Mobil düzen: dokunmatik cihaz ya da dar ekran. Masaüstü düzeni değişmez.
+const isMobileUI = () => isTouch || innerWidth < 820;
+function applyLayout() { const b = document.body; b.classList.toggle('mobile', isMobileUI()); b.classList.toggle('landscape', innerWidth > innerHeight); }
+applyLayout();
 
 // ---------- Render & sahne ----------
 const canvas = $<HTMLCanvasElement>('scene');
@@ -22,7 +26,7 @@ const camera = new THREE.PerspectiveCamera(60, 1, .1, 2000);
 const audio = new Audio();
 world.onDoor = () => audio.play('door');
 
-function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+function resize() { applyLayout(); const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
 addEventListener('resize', resize); resize();
 
 // ---------- Durum ----------
@@ -45,9 +49,20 @@ const net = new Net({
   pos(m) { onPos(m); },
   emote(id, e) { const p = peers.get(id); if (p) { p.av.showEmote(e); audio.play('emote'); } },
   presence(list) { online = list; syncPeers(); renderPanelSoon(); $('onlineCount').textContent = String(Math.max(1, list.length)); },
-  status(text, mode: NetMode) { $('connStatus').textContent = text; if (me) toast(text, mode === 'online' ? 2500 : 3500); },
+  status(text, _mode: NetMode) { $('connStatus').textContent = text; },
+  conn(s) { onConn(s); },
+  peerJoined() { forcePos = true; },
 });
-net.setPositionProvider(() => ({ x: P.x, z: P.z, ry: hero.group.rotation.y }));
+let forcePos = false, wasConnected = false;
+function onConn(s: ConnState) {
+  $('connDot').className = 'dot ' + s;
+  const bar = $('connBar'), txt = { connecting: 'Bağlanıyor…', disconnected: 'Bağlantı yok · yeniden deneniyor', offline: 'Çevrimdışı', connected: '' }[s];
+  bar.textContent = txt; bar.className = s === 'connected' ? 'hide' : s === 'connecting' ? 'wait' : 'off';
+  $('btnOnline').title = { connecting: 'Bağlanıyor…', disconnected: 'Bağlantı yok', offline: 'Çevrimdışı mod', connected: 'Bağlı · çevrimiçi oyuncular' }[s];
+  if (s === 'connected') { if (me && wasConnected === false && hadDrop) toast('✅ Bağlantı yeniden kuruldu'); wasConnected = true; hadDrop = false; forcePos = true; }
+  else if (s === 'disconnected' && wasConnected) { wasConnected = false; hadDrop = true; if (me) toast('📡 Bağlantı koptu, yeniden bağlanılıyor…'); }
+}
+let hadDrop = false;
 function peerFor(id: string) {
   let p = peers.get(id);
   if (!p) {
@@ -69,9 +84,8 @@ function syncPeers() {
   const ids = new Set(online.map(o => o.id));
   for (const o of online) {
     if (!me || o.id === me.id) continue;
-    // Avatar yalnızca konum yayını gelince oluşuyordu: hareketsiz duran oyuncu, sonradan girene görünmüyordu.
+    // Konum yayını gelene dek son kayıtlı konumdan avatar oluştur (hareketsiz oyuncu da görünsün).
     let p = peers.get(o.id);
-    if (!p && typeof o.x === 'number' && typeof o.z === 'number') { p = peerFor(o.id); p.av.group.position.set(o.x, 0, o.z); p.av.group.rotation.y = o.ry ?? 0; p.last = performance.now(); }
     if (!p) { const row = players.get(o.id); if (row?.pos) { p = peerFor(o.id); p.av.group.position.set(row.pos.x, 0, row.pos.z); p.av.group.rotation.y = row.pos.ry; } }
     if (p) { p.meta = o; const r = rankOf(o.points); p.av.setPlate(o.name, r.rank.name, r.rank.color); } }
   for (const [id, p] of peers) if (!ids.has(id)) { p.av.dispose(); peers.delete(id); }
@@ -168,7 +182,7 @@ arrow.visible = false; scene.add(arrow);
 
 // ---------- Girdi ----------
 const keys: Record<string, boolean> = {};
-let joy = { x: 0, y: 0 }, sprintToggle = false;
+let joy: { x: number; y: number; full?: boolean } = { x: 0, y: 0 }, sprintToggle = false;
 let camMode: 'third' | 'first' | 'orbit' = 'third';
 let yaw = Math.PI, pitch = .38, dist = 6.5, orbitAng = 0;
 addEventListener('keydown', e => {
@@ -189,19 +203,27 @@ addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
   canvas.addEventListener('pointermove', e => {
     if (!drag || e.pointerId !== drag.id) return;
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY; drag.moved += Math.abs(dx) + Math.abs(dy);
-    const s = isTouch ? .006 : .0045; yaw -= dx * s; if (camMode === 'orbit') orbitAng -= dx * s;
+    const s = isTouch ? .0055 : .0045; yaw -= dx * s; if (camMode === 'orbit') orbitAng -= dx * s;
     pitch = Math.max(camMode === 'first' ? -1.2 : .05, Math.min(1.3, pitch + dy * s));
   });
-  const up = (e: PointerEvent) => { if (drag && e.pointerId === drag.id) { if (drag.moved < 6 && me) interact(); drag = null; } };
+  const up = (e: PointerEvent) => { if (drag && e.pointerId === drag.id) { if (drag.moved < 6 && me && !isTouch) interact(); drag = null; } };
   canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', () => { drag = null; });
   canvas.addEventListener('wheel', e => { e.preventDefault(); dist = Math.max(2.5, Math.min(18, dist * (e.deltaY > 0 ? 1.1 : .9))); }, { passive: false });
 }
 { // sanal joystick
   const J = $('joystick'), K = $('knob'); let id: number | null = null;
-  const mv = (e: PointerEvent) => { const r = J.getBoundingClientRect(); let dx = e.clientX - r.left - r.width / 2, dy = e.clientY - r.top - r.height / 2; const d = Math.hypot(dx, dy), m = 50; if (d > m) { dx *= m / d; dy *= m / d; } joy = { x: dx / m, y: dy / m }; K.style.transform = 'translate(' + dx + 'px,' + dy + 'px)'; };
+  const mv = (e: PointerEvent) => {
+    const r = J.getBoundingClientRect(); let dx = e.clientX - r.left - r.width / 2, dy = e.clientY - r.top - r.height / 2; const m = r.width * .38, d = Math.hypot(dx, dy);
+    if (d > m) { dx *= m / d; dy *= m / d; }
+    K.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+    // ölü bölge %16: titreyen parmakla istemsiz yürümeyi engeller, kalan aralık yumuşakça ölçeklenir
+    const mag = Math.min(1, Math.hypot(dx, dy) / m), dz = .16;
+    if (mag < dz) joy = { x: 0, y: 0, full: false };
+    else { const k = (mag - dz) / (1 - dz) / mag; joy = { x: dx / m * k, y: dy / m * k, full: mag > .96 }; }
+  };
   J.addEventListener('pointerdown', e => { id = e.pointerId; J.setPointerCapture(id); mv(e); });
   J.addEventListener('pointermove', e => { if (e.pointerId === id) mv(e); });
-  const end = () => { id = null; joy = { x: 0, y: 0 }; K.style.transform = ''; };
+  const end = () => { id = null; joy = { x: 0, y: 0, full: false }; K.style.transform = ''; };
   J.addEventListener('pointerup', end); J.addEventListener('pointercancel', end);
   $('mobileAct').addEventListener('click', () => interact());
   $('mobileSprint').addEventListener('click', () => { sprintToggle = !sprintToggle; $('mobileSprint').classList.toggle('on', sprintToggle); });
@@ -309,13 +331,37 @@ function renderPanel() {
 }
 $('panelBody').addEventListener('click', e => { const b = (e.target as HTMLElement).closest('button[data-take]') as HTMLButtonElement | null; if (b) { const t = TASK_BY_ID.get(b.dataset.take!); if (t) take(t); } });
 $('tabs').addEventListener('click', e => { const b = (e.target as HTMLElement).closest('button'); if (!b) return; tab = b.dataset.t as typeof tab; for (const x of $('tabs').querySelectorAll('button')) x.setAttribute('aria-pressed', String(x === b)); renderPanel(); });
-function togglePanel() { $('panel').classList.toggle('closed'); }
-function toggleSound() { const on = audio.toggle(); $('btnSound').textContent = on ? '🔊' : '🔇'; toast(on ? 'Ses açık' : 'Ses kapalı', 1200); }
+function setPanel(open: boolean) {
+  $('panel').classList.toggle('closed', !open);
+  document.body.classList.toggle('sheet-open', open && isMobileUI());
+  if (open) renderPanel();
+}
+function togglePanel() { setPanel($('panel').classList.contains('closed')); }
+function toggleSound() { const on = audio.toggle(); $('btnSound').textContent = on ? '🔊' : '🔇'; $('menuSound').textContent = (on ? '🔊' : '🔇') + ' Ses'; toast(on ? 'Ses açık' : 'Ses kapalı', 1200); }
 $('btnPanel').onclick = togglePanel; $('btnCam').onclick = cycleCam; $('btnSound').onclick = toggleSound; $('btnSound').textContent = audio.enabled ? '🔊' : '🔇';
-$('btnOnline').onclick = () => { $('panel').classList.remove('closed'); ($('tabs').querySelector('[data-t=players]') as HTMLButtonElement).click(); };
+$('btnOnline').onclick = () => { setPanel(true); ($('tabs').querySelector('[data-t=players]') as HTMLButtonElement).click(); };
 $('btnExit').onclick = () => { void logout(); };
 for (const b of document.querySelectorAll<HTMLButtonElement>('#emotes button')) b.onclick = () => emote(b.dataset.emote!);
-if (innerWidth < 820) $('panel').classList.add('closed');
+$('panelClose').onclick = () => setPanel(false);
+$('sheetBackdrop').onclick = () => setPanel(false);
+setPanel(!isMobileUI());   // mobilde panel kapalı başlar
+addEventListener('resize', () => { if (!isMobileUI()) document.body.classList.remove('sheet-open'); else if (!$('panel').classList.contains('closed')) document.body.classList.add('sheet-open'); });
+// ☰ menü (mobil)
+{
+  const menu = $('menu'), mb = $('menuBtn');
+  const close = () => { menu.classList.add('hide'); mb.setAttribute('aria-expanded', 'false'); };
+  mb.onclick = () => { const open = menu.classList.contains('hide'); menu.classList.toggle('hide', !open); mb.setAttribute('aria-expanded', String(open)); };
+  menu.addEventListener('click', e => {
+    const b = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null; if (!b) return;
+    if (b.dataset.emote) { emote(b.dataset.emote); close(); return; }
+    const a = b.dataset.act;
+    if (a === 'cam') cycleCam(); else if (a === 'sound') toggleSound(); else if (a === 'exit') { close(); void logout(); return; }
+    else if (a === 'map') { document.body.classList.toggle('nomap'); localStorage.setItem('pm3_nomap', document.body.classList.contains('nomap') ? '1' : '0'); }
+    if (a !== 'sound' && a !== 'map') close();
+  });
+  addEventListener('pointerdown', e => { if (!menu.classList.contains('hide') && !menu.contains(e.target as Node) && e.target !== mb) close(); });
+  if (localStorage.getItem('pm3_nomap') === '1') document.body.classList.add('nomap');
+}
 
 // ---------- Giriş ----------
 function renderKnown() {
@@ -369,7 +415,7 @@ function drawMinimap() {
 
 // ---------- Ana döngü ----------
 const camLook = new THREE.Vector3(), camPos = new THREE.Vector3(0, 30, 40), ray = new THREE.Raycaster();
-let last = performance.now(), mmT = 0, posT = 0, tgtT = 0, lastSent = '', uiT = 0, intro = 0;
+let lastPosAt = 0, last = performance.now(), mmT = 0, posT = 0, tgtT = 0, lastSent = '', uiT = 0, intro = 0;
 function loop(now: number) {
   const dt = Math.min(.05, (now - last) / 1000), rdt = Math.min(1, (now - last) / 1000); last = now; const time = now / 1000;
   if (me) {
@@ -382,7 +428,7 @@ function loop(now: number) {
       const a = Math.atan2(ix, iz); ix = Math.sin(a) * m; iz = Math.cos(a) * m;
       const cy = camMode === 'orbit' ? orbitAng : yaw;
       const dx = ix * Math.cos(cy) + iz * Math.sin(cy), dz = -ix * Math.sin(cy) + iz * Math.cos(cy);
-      const sprint = keys.shift || sprintToggle;
+      const sprint = keys.shift || sprintToggle || !!joy.full;
       const sp = (sprint ? 7.8 : 4.4) * m;
       P.x += dx * sp * dt; P.z += dz * sp * dt;
       world.collide(P);
@@ -422,7 +468,7 @@ function loop(now: number) {
     // ağ: konum yayını 10 Hz
     if (now - posT > 100) {
       posT = now; const msg: PosMsg = { id: me.id, x: +P.x.toFixed(2), y: 0, z: +P.z.toFixed(2), ry: +hero.group.rotation.y.toFixed(2), s: heroSpeed > 5 ? 2 : heroSpeed > 0 ? 1 : 0, w: working || helpJob ? 1 : 0, t: working?.id ?? '' };
-      const k = msg.x + ',' + msg.z + ',' + msg.ry + ',' + msg.w; if (k !== lastSent || now % 2000 < 100) { lastSent = k; net.sendPos(msg); }
+      const k = msg.x + ',' + msg.z + ',' + msg.ry + ',' + msg.w; if (k !== lastSent || forcePos || now - lastPosAt > 1500) { lastSent = k; lastPosAt = now; forcePos = false; net.sendPos(msg); }
     }
     if (now - saveT > 5000) persist(true);
   }
@@ -475,6 +521,22 @@ function updatePrompt() {
   }
 }
 renderKnown();
+onConn('connecting');
 void net.start();
+// ---------- Sürüm denetimi: yeni build yayınlandıysa eski paket çalışmasın ----------
+async function checkVersion() {
+  if (typeof __BUILD_ID__ === 'undefined' || __BUILD_ID__ === 'dev') return;
+  try {
+    const r = await fetch('./version.json?t=' + Date.now(), { cache: 'no-store' }); if (!r.ok) return;
+    const { id } = await r.json() as { id?: string };
+    if (!id || id === __BUILD_ID__ || sessionStorage.getItem('pm3_reloaded') === id) return;
+    sessionStorage.setItem('pm3_reloaded', id);
+    if (me) persist(true);
+    toast('🔄 Yeni sürüm var, yenileniyor…', 2500);
+    setTimeout(() => { const u = new URL(location.href); u.searchParams.set('v', id); location.replace(u.toString()); }, 1200);
+  } catch { /* çevrimdışı: sonra tekrar dener */ }
+}
+void checkVersion(); setInterval(checkVersion, 90000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) void checkVersion(); });
 requestAnimationFrame(loop);
 (window as unknown as { __pm: unknown }).__pm = { world, players, peers, get me() { return me; }, P };
