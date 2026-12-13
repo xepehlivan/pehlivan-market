@@ -1,7 +1,8 @@
+import { GEO } from './city';
 export type Category = 'Manav' | 'İçecek' | 'Raf' | 'Kasa' | 'Ofis' | 'Depo' | 'Temizlik' | 'Müşteri' | 'Dış iş';
 
-export interface TaskStep { label: string; x: number; z: number; dur: number; place: string }
-export interface Task { id: string; cat: Category; title: string; points: number; steps: TaskStep[]; shared?: boolean }
+export interface TaskStep { label: string; x: number; z: number; dur: number; place: string; drive?: boolean }
+export interface Task { id: string; cat: Category; title: string; points: number; steps: TaskStep[]; shared?: boolean; veh?: number }
 
 export const CATEGORY_META: Record<Category, { icon: string; color: string }> = {
   'Manav': { icon: '🍊', color: '#f08a24' },
@@ -15,7 +16,7 @@ export const CATEGORY_META: Record<Category, { icon: string; color: string }> = 
   'Dış iş': { icon: '🚚', color: '#22a861' },
 };
 
-const s = (label: string, x: number, z: number, dur: number, place = 'Market'): TaskStep => ({ label, x, z, dur, place });
+const s = (label: string, x: number, z: number, dur: number, place = 'Market', drive = false): TaskStep => ({ label, x, z, dur, place, drive });
 const one = (id: string, cat: Category, title: string, points: number, x: number, z: number, dur: number, place = 'Market'): Task =>
   ({ id, cat, title, points, steps: [s(title, x, z, dur, place)] });
 
@@ -50,27 +51,30 @@ export const TASKS: Task[] = [
   one('mus1', 'Müşteri', 'Müşteriye ürün bulmada yardım et', 10, -6.6, 3.4, 15, 'Market'),
   one('mus2', 'Müşteri', 'Sipariş hazırla, poşetle', 25, 5.4, 4.2, 30, 'Kasa'),
   { id: 'dis1', cat: 'Dış iş', title: 'Dış işlemler (banka, fatura, kargo)', points: 40, steps: [
-    s('Bankaya para yatır', 58, 29.5, 20, 'Banka'), s('Kargoyu teslim et', 68, 29.5, 20, 'Kargo'), s('Faturaları öde', 78, 29.5, 20, 'Fatura noktası') ] },
-  { id: 'dis2', cat: 'Dış iş', title: 'Toptancıdan mal al, koli koli indir, rafa diz', points: 120, shared: true, steps: [
-    s('Toptancıdan malları al', 95, -19, 15, 'Toptancı deposu'), s('Koli koli rampaya indir', 8.6, -12.5, 10, 'Yükleme rampası'), s('Malları rafa diz', 0, 0.6, 10, 'Gondol reyonu') ] },
-  { id: 'hal1', cat: 'Dış iş', title: 'Bursa sebze-meyve haline git', points: 50, steps: [
-    s('Hal\'den taze sebze-meyve al', -95, 29, 45, 'Bursa Sebze-Meyve Hali'), s('Manava yerleştir', -8.6, 8.4, 30, 'Manav') ] },
+    s('Bankaya para yatır', 145, 238.5, 20, 'Banka'), s('Kargoyu teslim et', 155, 238.5, 20, 'Kargo'), s('Faturaları öde', 165, 238.5, 20, 'Fatura noktası') ] },
+  { id: 'dis2', cat: 'Dış iş', title: 'Toptancıdan mal al (araçla), koli koli indir, rafa diz', points: 120, shared: true, veh: 240, steps: [
+    s('Araçla toptancıya git, malları yükle', 368, -355, 15, 'Toptancı deposu', true), s('Araçla dönüp markete getir', 0, 19, 8, 'Market karşısı otopark', true), s('Koli koli rampaya indir', 8.6, -12.5, 10, 'Yükleme rampası'), s('Malları rafa diz', 0, 0.6, 10, 'Gondol reyonu') ] },
+  { id: 'hal1', cat: 'Dış iş', title: 'Araçla sebze-meyve haline git', points: 60, veh: 200, steps: [
+    s('Hal\'den taze sebze-meyve al (araçla)', 197, -70, 30, 'Bursa Sebze-Meyve Hali', true), s('Araçla markete getir', 0, 19, 8, 'Market karşısı otopark', true), s('Manava yerleştir', -8.6, 8.4, 30, 'Manav') ] },
+  { id: 'tes1', cat: 'Dış iş', title: 'Müşteriye eve teslimat (Alemdar Camii)', points: 70, veh: 180, steps: [
+    s('Siparişi araca yükle', 0, 19, 10, 'Otopark'), s('Araçla adrese teslim et', -105.2, -33, 12, 'Alemdar Camii yakını', true) ] },
+  { id: 'tes2', cat: 'Dış iş', title: 'Benzinlik yanındaki müşteriye su götür', points: 90, veh: 240, steps: [
+    s('Su damacanalarını araca yükle', 0, 19, 12, 'Otopark'), s('Araçla Shell benzinlik yanına götür', 305, -395, 12, 'Shell benzinlik', true) ] },
 ];
 export const TASK_BY_ID = new Map(TASKS.map(t => [t.id, t]));
 export const taskDuration = (t: Task) => t.steps.reduce((a, b) => a + b.dur, 0);
 export const MAX_ACTIVE = 3;
 
 // Açık dünyadaki mahalle yardımları (5 dk'da bir yeniden çıkar)
-export const HELPS: { id: string; title: string; points: number; x: number; z: number }[] = [
-  { id: 'h1', title: 'Yaşlı komşuya poşet taşı', points: 15, x: -34, z: 24.4 },
-  { id: 'h2', title: 'Parkta çay dağıt', points: 10, x: 8, z: 45 },
-  { id: 'h3', title: 'Kayıp koliyi sahibine ulaştır', points: 15, x: 36, z: 27.5 },
-  { id: 'h4', title: 'Bozuk para dolu çantayı bul, sahibine ver', points: 10, x: -62, z: 12 },
-  { id: 'h5', title: 'Mahalle bakkalına ekmek bırak', points: 15, x: -75, z: -8 },
-  { id: 'h6', title: 'Yoldaki kolileri topla', points: 25, x: 112, z: 11 },
-  { id: 'h7', title: 'Kaldırımdaki camları süpür', points: 15, x: 26, z: -14 },
-  { id: 'h8', title: 'Halde kasa taşımaya yardım et', points: 20, x: -80, z: 43 },
-];
+const HELP_T: [string, number][] = [['Yaşlı komşuya poşet taşı', 15], ['Parkta çay dağıt', 10], ['Kayıp koliyi sahibine ulaştır', 15], ['Bozuk para dolu çantayı bul, sahibine ver', 10], ['Mahalle bakkalına ekmek bırak', 15], ['Yoldaki kolileri topla', 25], ['Kaldırımdaki camları süpür', 15], ['Komşunun kedisini bul', 20]];
+function helpSpots() {
+  const pts: [number, number][] = [];
+  for (const r of GEO.roads) if (r.w <= 8) for (const [x, z] of r.p) { const d = Math.hypot(x, z); if (d > 50 && d < 300) pts.push([x, z]); }
+  const out: { id: string; title: string; points: number; x: number; z: number }[] = [];
+  for (let i = 0; i < HELP_T.length && pts.length; i++) { const p = pts[Math.floor((i * 7919 + 13) % pts.length)]; out.push({ id: 'h' + (i + 1), title: HELP_T[i][0], points: HELP_T[i][1], x: p[0], z: p[1] }); }
+  return out;
+}
+export const HELPS = helpSpots();
 export const HELP_COOLDOWN = 5 * 60 * 1000;
 
 export interface Rank { min: number; name: string; color: string }

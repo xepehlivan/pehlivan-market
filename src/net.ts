@@ -15,6 +15,8 @@ export interface NetHandlers {
   conn(state: ConnState): void;
   /** Kanala yeni biri katıldı: konumumuzu hemen yayınla ki bizi görsün */
   peerJoined(id: string): void;
+  /** araç / müşteri olayları (broadcast) */
+  ev(k: string, d: Record<string, unknown>): void;
 }
 interface Row {
   id: string; name: string; points: number; rank: string; done: number; completed: string[] | null; task_counts: Record<string, number> | null;
@@ -120,6 +122,7 @@ export class Net {
     ch
       .on('broadcast', { event: 'pos' }, ({ payload }) => { if (gen === this.gen) this.h.pos(payload as PosMsg); })
       .on('broadcast', { event: 'emote' }, ({ payload }) => { if (gen === this.gen) this.h.emote((payload as { id: string }).id, (payload as { e: string }).e); })
+      .on('broadcast', { event: 'ev' }, ({ payload }) => { if (gen === this.gen) { const p = payload as { k: string; d: Record<string, unknown> }; this.h.ev(p.k, p.d); } })
       .on('presence', { event: 'sync' }, () => { if (gen === this.gen) this.emitPresence(); })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'players' }, (pl) => { const r = pl.new as Row; if (gen === this.gen && r && r.id) this.h.row(fromRow(r)); })
       .subscribe((st, err) => {
@@ -179,6 +182,7 @@ export class Net {
         else if (m.k === 'hb') { const d = m.d as PresenceMeta; this.localPeers.set(d.id, { ...d, seen: Date.now() }); this.emitPresence(); }
         else if (m.k === 'bye') { this.localPeers.delete(m.d as string); this.emitPresence(); }
         else if (m.k === 'row') this.h.row(m.d as PlayerData);
+        else if (m.k === 'ev') { const p = m.d as { k: string; d: Record<string, unknown> }; this.h.ev(p.k, p.d); }
       };
       this.hb = window.setInterval(() => {
         if (this.meta) this.bc?.postMessage({ k: 'hb', d: this.meta });
@@ -230,6 +234,10 @@ export class Net {
   sendEmote(id: string, e: string) {
     if (this.mode === 'online') { if (this.joined) void this.ch?.send({ type: 'broadcast', event: 'emote', payload: { id, e } }); }
     else this.bc?.postMessage({ k: 'emote', d: { id, e } });
+  }
+  sendEv(k: string, d: Record<string, unknown>) {
+    if (this.mode === 'online') { if (this.joined) void this.ch?.send({ type: 'broadcast', event: 'ev', payload: { k, d } }); }
+    else this.bc?.postMessage({ k: 'ev', d: { k, d } });
   }
   private lastErr = 0;
   async save(p: PlayerData) {

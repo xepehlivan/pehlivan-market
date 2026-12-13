@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { TASKS, HELPS } from './data';
+import { buildCity, PolyGrid } from './city';
 
 export interface AABB { minX: number; maxX: number; minZ: number; maxZ: number }
 export interface MapRect { x: number; z: number; w: number; d: number; c: string }
 interface Door { panels: { mesh: THREE.Object3D; closed: THREE.Vector3; open: THREE.Vector3 }[]; cx: number; cz: number; range: number; t: number; wasOpen: boolean }
 
 export const MARKET = { minX: -14, maxX: 14, minZ: -10, maxZ: 10 };
-export const BOUNDS = { minX: -135, maxX: 135, minZ: -58, maxZ: 86 };
+export const BOUNDS = { minX: -540, maxX: 540, minZ: -540, maxZ: 540 };
 export const isInsideMarket = (x: number, z: number) => x > MARKET.minX && x < MARKET.maxX && z > MARKET.minZ && z < MARKET.maxZ;
 
 const matCache = new Map<string, THREE.MeshStandardMaterial>();
@@ -48,6 +49,7 @@ function signPlane(text: string, w: number, h: number, bg: string, fg: string, s
 export class World {
   scene = new THREE.Scene();
   colliders: AABB[] = [];
+  polys = new PolyGrid();
   blockers: THREE.Object3D[] = [];
   mapRects: MapRect[] = [];
   marketUpper = new THREE.Group();
@@ -59,10 +61,10 @@ export class World {
 
   constructor() {
     const s = this.scene;
-    s.fog = new THREE.Fog('#dfe9f2', 70, 330);
+    s.fog = new THREE.Fog('#dfe9f2', 90, 460);
     s.background = new THREE.Color('#bcd6ee');
-    this.sky(); this.lights(); this.ground();
-    this.market(); this.exterior(); this.neighborhood(); this.missionsOutside(); this.decor();
+    this.sky(); this.lights(); buildCity(this, () => this.rand()); this.street();
+    this.market(); this.exterior(); this.missionsOutside(); this.decor(); this.boundary();
     s.add(this.marketUpper);
     this.validate();
   }
@@ -92,15 +94,15 @@ export class World {
     const sky = new THREE.Mesh(geo, m); sky.renderOrder = -1; sky.frustumCulled = false; this.scene.add(sky);
     // Uludağ silueti (Bursa'nın simgesi) — marketin arkasında
     const mnt = new THREE.Mesh(new THREE.ConeGeometry(330, 170, 7, 1), new THREE.MeshBasicMaterial({ color: '#7f95ad', fog: false }));
-    mnt.position.set(-60, 60, -620); this.scene.add(mnt);
+    mnt.position.set(760, 60, -170); this.scene.add(mnt);
     const cap = new THREE.Mesh(new THREE.ConeGeometry(110, 58, 7, 1), new THREE.MeshBasicMaterial({ color: '#eef4fa', fog: false }));
-    cap.position.set(-60, 116, -620); this.scene.add(cap);
+    cap.position.set(760, 116, -170); this.scene.add(cap);
     const m2 = new THREE.Mesh(new THREE.ConeGeometry(240, 110, 6, 1), new THREE.MeshBasicMaterial({ color: '#90a6bc', fog: false }));
-    m2.position.set(260, 30, -600); this.scene.add(m2);
+    m2.position.set(640, 30, -520); this.scene.add(m2);
     // bulutlar
     const cm = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: .85, fog: false });
     for (let i = 0; i < 14; i++) {
-      const g = new THREE.Group(); const x = (this.rand() - .5) * 900, z = -200 - this.rand() * 400, y = 120 + this.rand() * 80;
+      const g = new THREE.Group(); const an = this.rand() * 6.28, x = Math.cos(an) * 650, z = Math.sin(an) * 650, y = 150 + this.rand() * 80;
       for (let j = 0; j < 4; j++) { const b = new THREE.Mesh(new THREE.SphereGeometry(18 + this.rand() * 14, 10, 8), cm); b.position.set(j * 22 - 33, this.rand() * 8, this.rand() * 10); b.scale.y = .45; g.add(b); }
       g.position.set(x, y, z); this.scene.add(g);
     }
@@ -108,42 +110,13 @@ export class World {
   private lights() {
     this.scene.add(new THREE.HemisphereLight('#dff0ff', '#b9a98f', 1.15));
     const sun = new THREE.DirectionalLight('#fff1d6', 2.6);
-    sun.position.set(30, 45, 25); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+    sun.position.set(30, 45, 25); sun.castShadow = true; sun.shadow.mapSize.set(matchMedia('(pointer: coarse)').matches ? 1024 : 2048, matchMedia('(pointer: coarse)').matches ? 1024 : 2048);
     const c = sun.shadow.camera; c.left = -38; c.right = 38; c.top = 38; c.bottom = -38; c.near = 1; c.far = 140;
     sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
     this.scene.add(sun, sun.target); this.sun = sun;
   }
   followSun(x: number, z: number) {
     this.sun.position.set(x + 30, 45, z + 25); this.sun.target.position.set(x, 0, z); this.sun.target.updateMatrixWorld();
-  }
-
-  private ground() {
-    const pave = canvasTex(256, 256, (g, w) => {
-      g.fillStyle = '#c9c5bd'; g.fillRect(0, 0, w, w); g.strokeStyle = '#aaa59b'; g.lineWidth = 2;
-      for (let y = 0; y < w; y += 32) for (let x = 0; x < w; x += 64) g.strokeRect(x + (y % 64 ? 32 : 0), y, 64, 32);
-    }, 120, 70);
-    this.plane(320, 180, new THREE.MeshStandardMaterial({ map: pave, roughness: .9 }), 0, -0.02, 14);
-    const asphalt = canvasTex(256, 256, (g, w) => {
-      g.fillStyle = '#3a3f45'; g.fillRect(0, 0, w, w);
-      for (let i = 0; i < 1500; i++) { g.fillStyle = i % 2 ? '#454b52' : '#30353a'; g.fillRect(Math.random() * w, Math.random() * w, 2, 2); }
-    }, 1, 1);
-    const roadX = (z: number, x0: number, x1: number) => {
-      const t = asphalt.clone(); t.needsUpdate = true; t.repeat.set((x1 - x0) / 8, 1);
-      this.plane(x1 - x0, 8, new THREE.MeshStandardMaterial({ map: t, roughness: .85 }), (x0 + x1) / 2, 0.005, z);
-      for (let x = x0 + 2; x < x1; x += 6) this.plane(3, .22, mat('#f4f1e6', { roughness: .6 }), x, 0.012, z);
-      this.mapRects.push({ x: (x0 + x1) / 2, z, w: x1 - x0, d: 8, c: '#4a5058' });
-    };
-    const roadZ = (x: number, z0: number, z1: number) => {
-      const t = asphalt.clone(); t.needsUpdate = true; t.repeat.set(1, (z1 - z0) / 8);
-      this.plane(8, z1 - z0, new THREE.MeshStandardMaterial({ map: t, roughness: .85 }), x, 0.004, (z0 + z1) / 2);
-      for (let z = z0 + 2; z < z1; z += 6) if (Math.abs(z - 18) > 6) this.plane(.22, 3, mat('#f4f1e6', { roughness: .6 }), x, 0.012, z);
-      this.mapRects.push({ x, z: (z0 + z1) / 2, w: 8, d: z1 - z0, c: '#4a5058' });
-    };
-    roadX(18, -150, 150); roadZ(-50, -70, 100); roadZ(45, -70, 100);
-    // yaya geçitleri
-    for (const cx of [-22, 0, 24, 60]) for (let i = -3; i <= 3; i++) this.plane(.6, 6.6, mat('#f6f6f2'), cx + i * 1.1, 0.014, 18);
-    // kaldırım bordürleri
-    for (const z of [14, 22]) this.box(300, .12, .25, '#e8e4dc', 0, .06, z, { cast: false });
   }
 
   private market() {
@@ -189,20 +162,22 @@ export class World {
     const up = this.marketUpper;
     this.box(28.6, .4, 20.6, mat('#e8ecef'), 0, H + .2, 0, { parent: up });
     const fac = canvasTex(1024, 384, (g, w, h) => {
-      g.fillStyle = '#f1ebe3'; g.fillRect(0, 0, w, h); g.fillStyle = '#7e3c42'; g.fillRect(0, 0, w, 18); g.fillRect(0, h - 14, w, 14);
-      for (let f = 0; f < 3; f++) for (let i = 0; i < 8; i++) {
-        const x = 30 + i * 124, y = 30 + f * 115;
-        if (i < 2 || i > 5) { g.fillStyle = '#7e3c42'; g.fillRect(x - 10, y - 6, 112, 100); }
-        g.fillStyle = '#2f4553'; g.fillRect(x + 12, y + 8, 68, 74); g.fillStyle = 'rgba(255,255,255,.18)'; g.fillRect(x + 14, y + 10, 30, 70);
-        g.fillStyle = '#e8edf2'; g.fillRect(x + 6, y + 80, 80, 6);
+      // 1. kat krem sıva + kemerli pencereler, 2-3. kat tuğla kırmızısı + balkonlar (gerçek bina)
+      g.fillStyle = '#b5543d'; g.fillRect(0, 0, w, h * .66); g.fillStyle = '#efdccb'; g.fillRect(0, h * .66, w, h * .34);
+      for (let f = 0; f < 3; f++) for (let i = 0; i < 6; i++) {
+        const x = 40 + i * 164, y = f === 2 ? 270 : 20 + f * 125;
+        g.fillStyle = '#2f4553';
+        if (f === 2) { g.beginPath(); g.moveTo(x, y + 90); g.lineTo(x, y + 30); g.arc(x + 45, y + 30, 45, Math.PI, 0); g.lineTo(x + 90, y + 90); g.fill(); }
+        else { g.fillRect(x - 10, y, 110, 82); g.fillStyle = '#d9d4cc'; g.fillRect(x - 22, y + 82, 134, 12); g.strokeStyle = '#3d3d3d'; g.lineWidth = 3; for (let k = 0; k < 9; k++) { g.beginPath(); g.moveTo(x - 20 + k * 16, y + 82); g.lineTo(x - 20 + k * 16, y + 58); g.stroke(); } g.beginPath(); g.moveTo(x - 22, y + 58); g.lineTo(x + 112, y + 58); g.stroke(); }
+        g.fillStyle = 'rgba(255,255,255,.18)'; g.fillRect(x + 4, y + 8, 26, 60);
       }
     });
     const facM = new THREE.MeshStandardMaterial({ map: fac, roughness: .85 });
     const upper = new THREE.Mesh(new THREE.BoxGeometry(28.4, 9, 20.4), [mat('#efe7dc'), mat('#efe7dc'), mat('#d8d2c8'), mat('#efe7dc'), facM, mat('#efe7dc')]);
     upper.position.set(0, H + 4.9, 0); upper.castShadow = true; up.add(upper);
     this.box(28.8, .4, 20.8, mat('#c95a4b'), 0, H + 9.6, 0, { parent: up });
-    const sign = signPlane('PEHLİVAN', 15, 1.4, '#5f666d', '#d42433', '#ffffff'); sign.position.set(0, H - .1 + 1.15, 10.38);
-    this.box(28.6, 1.6, .4, mat('#5f666d'), 0, H + .9, 10.2, { parent: up });
+    const sign = signPlane('PEHLİVAN', 4.6, 1.1, '#ffffff', '#d42433'); sign.position.set(9.5, H - .1 + 1.15, 10.42);
+    this.box(28.6, 1.6, .4, mat('#8d949a', { metalness: .5, roughness: .4 }), 0, H + .9, 10.2, { parent: up });
     up.add(sign);
     // Türk bayrağı
     const flag = canvasTex(192, 128, (g, w, h) => { g.fillStyle = '#e30a17'; g.fillRect(0, 0, w, h); g.fillStyle = '#fff'; g.beginPath(); g.arc(70, 64, 32, 0, 7); g.fill(); g.fillStyle = '#e30a17'; g.beginPath(); g.arc(79, 64, 26, 0, 7); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(112, 64, 11, 0, 7); g.fill(); });
@@ -299,56 +274,37 @@ export class World {
     // yükleme rampası ve kamyon
     this.box(4.6, .12, 4.4, '#8c939a', 11.5, .06, -12.2, { cast: false, map: '#8c939a' });
     this.truck(11.5, -19.6);
-    this.van(6, 16.3);
+    // market önü: kepenk ızgaraları, Algida afişleri, klimalar, sandık dondurucu, şemsiye, meyve tezgâhı
+    const grill = canvasTex(64, 64, (g, w) => { g.clearRect(0, 0, w, w); g.strokeStyle = 'rgba(70,74,78,.9)'; g.lineWidth = 3; for (let i = 0; i < w; i += 8) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, w); g.stroke(); g.beginPath(); g.moveTo(0, i); g.lineTo(w, i); g.stroke(); } }, 8, 2);
+    for (const cx of [-8, 8]) { const gr = this.box(11.6, 1.1, .03, new THREE.MeshStandardMaterial({ map: grill, transparent: true, alphaTest: .2, side: THREE.DoubleSide }), cx, 2.65, 10.2, { cast: false }); gr.renderOrder = 3; }
+    const algida = canvasTex(128, 160, (g) => { g.fillStyle = '#e30613'; g.fillRect(0, 0, 128, 160); g.fillStyle = '#fff'; g.beginPath(); g.arc(64, 50, 34, 0, 7); g.fill(); g.fillStyle = '#e30613'; g.font = '900 22px system-ui'; g.textAlign = 'center'; g.fillText('Algida', 64, 58); g.fillStyle = '#f7c948'; g.beginPath(); g.moveTo(44, 100); g.lineTo(84, 100); g.lineTo(64, 150); g.fill(); g.fillStyle = '#7b3f20'; g.beginPath(); g.arc(64, 98, 20, Math.PI, 0); g.fill(); });
+    for (const x of [-11, -6, 5, 11.5]) { const ps = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.4), new THREE.MeshStandardMaterial({ map: algida })); ps.position.set(x, 1.5, 10.1); this.scene.add(ps); }
+    this.box(.06, 3.2, .1, '#c8202f', -2.05, 1.6, 10.1); this.box(.06, 3.2, .1, '#c8202f', 2.05, 1.6, 10.1); this.box(4.1, .12, .1, '#c8202f', 0, 3.2, 10.1);
+    for (const x of [-12.6, -4.2]) this.box(.9, .6, .35, '#e9ecee', x, 2.9, 10.35);
+    this.box(1.3, .85, .7, '#f6f7f8', 4.3, .43, 10.75, { solid: true });
+    const um = new THREE.Mesh(new THREE.ConeGeometry(1.9, .8, 8, 1, true), mat('#d81e2c', { side: THREE.DoubleSide })); um.position.set(-9.5, 2.6, 11.2); this.scene.add(um);
+    this.box(.06, 2.6, .06, '#ddd', -9.5, 1.3, 11.2);
+    this.box(2.2, .7, .8, '#8b5a2b', -12.6, .35, 10.75, { solid: true });
+    for (let k = 0; k < 6; k++) this.box(.55, .25, .3, ['#f27d16', '#e8442f', '#9bc23b', '#ffcf1f'][k % 4], -13.3 + (k % 3) * .7, .82, 10.6 + Math.floor(k / 3) * .35);
+    const aw = this.box(2.6, .08, 1.1, '#2f855a', -12.6, 2.2, 10.9); aw.rotation.x = .25;
     // dış klima ve konteyner
     this.box(1.4, .95, .6, '#d8dce0', -10.5, .5, 10.5, { solid: true });
     this.box(1.6, 1.2, 1.1, '#2d6a3e', -19.5, .6, 12.2, { solid: true, map: '#2d6a3e' });
     // sokak levhası
     this.box(.08, 3, .08, '#666', 14.8, 1.5, 11.2, { solid: true });
     const st = signPlane('Alemdar Mah. 1. Işıklı Sk. No:51', 4.2, .5, '#1d4ed8', '#ffffff'); st.position.set(14.8, 3.1, 11.25); this.scene.add(st);
-    // komşu dükkanlar
-    const shops: [number, number, string, string, number][] = [[-20.5, 8.6, 'FIRIN', '#a8642c', 9], [-29.5, 8.6, 'ECZANE', '#1f9d55', 11], [-38.6, 8.6, 'KASAP', '#9b2226', 8], [20, 7.6, 'BERBER', '#2b6cb0', 10], [28.5, 7.6, 'ÇAY OCAĞI', '#b45309', 8], [37, 7.6, 'KIRTASİYE', '#7c3aed', 12]];
-    for (const [x, w, name, c, h] of shops) this.shop(x, -1, w, 15, h, name, c, 1);
-    for (const [x, w, name, c, h] of [[-36, 18, 'LOKANTA', '#c2410c', 10], [32, 14, 'TEKSTİL', '#0e7490', 12]] as [number, number, string, string, number][]) this.shop(x, 36, w, 12, h, name, c, -1);
-    // park
-    this.park();
-    // sokak lambaları ve ağaçlar
-    for (let x = -126; x <= 126; x += 16) {
-      if (Math.abs(x + 50) < 7 || Math.abs(x - 45) < 7) continue;
-      this.lamp(x, 13.4); this.lamp(x + 8, 22.6);
-      if (Math.abs(x) > 18) this.tree(x + 5, 12.9, .9);
-      this.tree(x + 2, 25, 1);
-    }
-    for (let z = -50; z <= 80; z += 18) { if (Math.abs(z - 18) < 10) continue; this.lamp(-44.6, z); this.lamp(50.4, z + 9); this.tree(-55.5, z + 4, 1); this.tree(39.5, z + 6, .9); }
-    // otobüs durağı
-    this.box(4, .12, 1.4, '#3a3f44', -28, 2.5, 23.4); this.box(4, 2.4, .06, mat('#9ecbe0', { transparent: true, opacity: .45 }), -28, 1.2, 24.05, { solid: true });
-    const bs = textSprite('🚌 Alemdar Durağı', '#1d4ed8', '#fff', .45); bs.position.set(-28, 3.2, 23.4); this.scene.add(bs);
+    this.park(167, 27);
   }
-  private shop(x: number, z: number, w: number, d: number, h: number, name: string, c: string, face: 1 | -1) {
-    const colors = ['#e6dfd7', '#d5dfe5', '#eadccb', '#d8d2e1', '#cfd9d6'];
-    const base = colors[Math.abs(Math.round(x)) % colors.length];
-    const fz = z + face * d / 2;
-    this.box(w - .2, h, d, mat(base), x, h / 2, z, { solid: true, block: true, map: '#b9b3a8' });
-    this.box(w - .6, 2.6, .1, mat('#9ecbe0', { roughness: .1, metalness: .2, emissive: '#3b5566', emissiveIntensity: .2 }), x, 1.5, fz + face * .06, { cast: false });
-    const awn = this.box(w - .4, .12, 1.4, mat(c), x, 3.2, fz + face * .7); awn.rotation.x = face * .18;
-    const sg = signPlane(name, Math.min(w - 1, name.length * .7 + 1.5), .8, '#ffffff', c); sg.position.set(x, 3.9, fz + face * .07); if (face < 0) sg.rotation.y = Math.PI; this.scene.add(sg);
-    for (let f = 1; f * 3 + 1.5 < h; f++) for (let i = -1; i <= 1; i++) if (w > 6 || i === 0) this.box(1.4, 1.4, .06, mat('#557384', { roughness: .2 }), x + i * (w / 3.2), 3.4 + f * 3 - 1.2, fz + face * .04, { cast: false });
+  private park(px: number, pz: number) {
+    const ps = textSprite('🌳 Alemdar Parkı', '#22a861', '#fff', .7); ps.position.set(px, 5, pz - 18); this.scene.add(ps);
+    const basin = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.6, .7, 32), mat('#cfc8bb')); basin.position.set(px, .35, pz); basin.castShadow = basin.receiveShadow = true; this.scene.add(basin);
+    this.colliders.push({ minX: px - 3.2, maxX: px + 3.2, minZ: pz - 3.2, maxZ: pz + 3.2 });
+    const water = new THREE.Mesh(new THREE.CylinderGeometry(3.1, 3.1, .1, 32), mat('#4aa3d8', { roughness: .05, metalness: .3, transparent: true, opacity: .85 })); water.position.set(px, .66, pz); this.scene.add(water); this.water = water;
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(.35, .5, 2.4, 12), mat('#cfc8bb')); col.position.set(px, 1.2, pz); this.scene.add(col);
+    for (const [x, z] of [[-6, 0], [6, 6], [-5, 10], [5, -9]] as const) { this.box(2, .45, .6, '#8a5a3a', px + x, .45, pz + z, { solid: true }); }
+    this.mapRects.push({ x: px, z: pz, w: 30, d: 50, c: '#4f8a34' });
   }
-  private park() {
-    const grass = canvasTex(128, 128, (g, w) => { g.fillStyle = '#5c9a3e'; g.fillRect(0, 0, w, w); for (let i = 0; i < 600; i++) { g.fillStyle = i % 2 ? '#68a847' : '#548f37'; g.fillRect(Math.random() * w, Math.random() * w, 2, 3); } }, 16, 12);
-    this.plane(40, 32, new THREE.MeshStandardMaterial({ map: grass, roughness: 1 }), 0, 0.01, 46);
-    this.mapRects.push({ x: 0, z: 46, w: 40, d: 32, c: '#4f8a34' });
-    this.plane(3, 32, mat('#d8cdb8'), 0, 0.02, 46); this.plane(40, 3, mat('#d8cdb8'), 0, 0.02, 46);
-    // fıskiye
-    const basin = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.6, .7, 32), mat('#cfc8bb')); basin.position.set(0, .35, 46); basin.castShadow = basin.receiveShadow = true; this.scene.add(basin);
-    this.colliders.push({ minX: -3.2, maxX: 3.2, minZ: 42.8, maxZ: 49.2 });
-    const water = new THREE.Mesh(new THREE.CylinderGeometry(3.1, 3.1, .1, 32), mat('#4aa3d8', { roughness: .05, metalness: .3, transparent: true, opacity: .85 })); water.position.set(0, .66, 46); this.scene.add(water); this.water = water;
-    const col = new THREE.Mesh(new THREE.CylinderGeometry(.35, .5, 2.4, 12), mat('#cfc8bb')); col.position.set(0, 1.2, 46); col.castShadow = true; this.scene.add(col);
-    const ps = textSprite('🌳 Alemdar Parkı', '#22a861', '#fff', .6); ps.position.set(0, 4, 31); this.scene.add(ps);
-    for (const [x, z, r] of [[-6, 46, 0], [6, 52, 0], [-1.6, 38, 1], [1.6, 55, 1]] as const) { const b = this.box(2, .45, .6, '#8a5a3a', x, .45, z, { solid: true }); if (r) b.rotation.y = Math.PI / 2; this.box(.2, .45, .5, '#333', x, .22, z); }
-    for (let i = 0; i < 18; i++) { const x = -17 + this.rand() * 34, z = 32 + this.rand() * 28; if (Math.abs(x) < 3 || Math.abs(z - 46) < 3 || Math.hypot(x - 8, z - 45) < 4) continue; this.tree(x, z, .9 + this.rand() * .6); }
-  }
-  private lamp(x: number, z: number) {
+  lamp(x: number, z: number) {
     this.box(.14, 5.4, .14, '#2b3035', x, 2.7, z, { solid: true });
     this.box(1, .1, .26, '#2b3035', x, 5.4, z);
     const bulb = new THREE.Mesh(new THREE.BoxGeometry(.7, .05, .2), new THREE.MeshBasicMaterial({ color: '#fff6d6' })); bulb.position.set(x, 5.33, z); this.scene.add(bulb);
@@ -361,15 +317,6 @@ export class World {
     this.colliders.push({ minX: x - .25, maxX: x + .25, minZ: z - .25, maxZ: z + .25 });
     this.mapRects.push({ x, z, w: 1.6, d: 1.6, c: '#3d7a34' });
   }
-  private van(x: number, z: number) {
-    const g = new THREE.Group(); const b = (w: number, h: number, d: number, c: string | THREE.Material, px: number, py: number, pz: number) => this.box(w, h, d, c, px, py, pz, { parent: g });
-    b(3.4, 1.7, 2, '#f4f4f2', -.6, 1.25, 0); b(1.4, 1.25, 2, '#c8202f', 1.7, 1.02, 0); b(.05, .55, 1.8, mat('#7fa6bb', { roughness: .1 }), 2.42, 1.35, 0);
-    for (const [wx, wz] of [[-1.5, 1], [-1.5, -1], [1.6, 1], [1.6, -1]]) { const w = new THREE.Mesh(new THREE.CylinderGeometry(.36, .36, .26, 16), mat('#1f1f1f')); w.rotation.x = Math.PI / 2; w.position.set(wx, .36, wz); g.add(w); }
-    const sg = signPlane('PEHLİVAN MARKET', 3, .5, '#f4f4f2', '#c8202f'); sg.position.set(-.6, 1.4, 1.01); g.add(sg);
-    const sg2 = sg.clone(); sg2.position.z = -1.01; sg2.rotation.y = Math.PI; g.add(sg2);
-    g.position.set(x, 0, z); this.scene.add(g);
-    this.colliders.push({ minX: x - 2.3, maxX: x + 2.5, minZ: z - 1.05, maxZ: z + 1.05 }); this.mapRects.push({ x, z, w: 4.8, d: 2.1, c: '#c8202f' });
-  }
   private truck(x: number, z: number) {
     const g = new THREE.Group(); const b = (w: number, h: number, d: number, c: string, px: number, py: number, pz: number) => this.box(w, h, d, c, px, py, pz, { parent: g });
     b(2.6, 2.8, 5.2, '#f1f3f5', 0, 1.9, .8); b(2.5, 1.9, 1.8, '#1d4ed8', 0, 1.4, -2.7); b(2.3, .7, .05, '#9ecbe0', 0, 1.9, -3.61);
@@ -380,7 +327,7 @@ export class World {
 
   private missionsOutside() {
     // Bursa Sebze-Meyve Hali (açık kanopi)
-    const hx = -95, hz = 41;
+    const hx = 197, hz = -55;
     for (const px of [-15, -5, 5, 15]) for (const pz of [-10, 10]) this.box(.6, 7, .6, '#8c939a', hx + px, 3.5, hz + pz, { solid: true });
     const roof = this.box(34, .5, 24, '#2f855a', hx, 7.2, hz, { map: '#2f855a' }); roof.rotation.z = .02;
     const hsf = signPlane('BURSA SEBZE-MEYVE HALİ', 14, 1.4, '#2f855a', '#ffffff'); hsf.position.set(hx, 6.2, hz - 12.05); hsf.rotation.y = Math.PI; this.scene.add(hsf);
@@ -390,51 +337,62 @@ export class World {
       this.box(4, .8, 2, '#8b5a2b', cx, .4, cz, { solid: true });
       for (let k = 0; k < 6; k++) this.box(.6, .3, .6, fr[(i + j + k) % fr.length], cx - 1.6 + (k % 3) * 1.6 / 1.5 + .2, .95, cz - .5 + Math.floor(k / 3) * 1);
     }
-    this.label(hx, 29, '🥬 Hal', '#2f855a');
+    this.label(hx, hz - 12, '🥬 Hal', '#2f855a');
     // Toptancı deposu
-    const tx = 95, tz = -32;
+    const tx = 368, tz = -372;
     this.box(26, 9, 16, mat('#d9d4cc'), tx, 4.5, tz, { solid: true, block: true, map: '#8a8378' });
     this.box(26.4, .4, 16.4, '#9aa3ab', tx, 9.2, tz);
     this.box(7, 5, .1, mat('#8f99a3', { metalness: .4 }), tx, 2.5, tz + 8.06, { cast: false });
     const ts = signPlane('TOPTANCI DEPOSU', 12, 1.3, '#f08a00', '#ffffff'); ts.position.set(tx, 7, tz + 8.07); this.scene.add(ts);
     for (const px of [-8, 8]) for (let i = 0; i < 2; i++) this.box(1.2, .9, 1, '#c79a5b', tx + px, .45 + i * .9, tz + 12, { solid: i === 0 });
-    this.label(tx, -19, '📦 Toptancı', '#f08a00');
+    this.label(tx, tz + 13, '📦 Toptancı', '#f08a00');
     // Banka / Kargo / Fatura noktası
-    const bk: [number, string, string][] = [[58, 'BANKA', '#0b4ea2'], [68, 'KARGO', '#e0303f'], [78, 'FATURA · PTT', '#f2b705']];
+    const BZ = 209, bk: [number, string, string][] = [[145, 'BANKA', '#0b4ea2'], [155, 'KARGO', '#e0303f'], [165, 'FATURA · PTT', '#f2b705']];
     for (const [x, n, c] of bk) {
-      this.box(8.6, 7, 8, mat('#e9e4dc'), x, 3.5, 36, { solid: true, block: true, map: '#b9b3a8' });
-      this.box(8, .4, 1.6, mat(c), x, 3.4, 31.4);
-      this.box(5, 2.6, .1, mat('#9ecbe0', { roughness: .1, emissive: '#3b5566', emissiveIntensity: .2 }), x, 1.4, 31.96, { cast: false });
-      const sg = signPlane(n, 6.5, .9, c, n.startsWith('FATURA') ? '#1d2124' : '#ffffff'); sg.position.set(x, 4.6, 31.97); this.scene.add(sg);
+      this.box(8.6, 7, 8, mat('#e9e4dc'), x, 3.5, BZ + 36, { solid: true, block: true, map: '#b9b3a8' });
+      this.box(8, .4, 1.6, mat(c), x, 3.4, BZ + 31.4);
+      this.box(5, 2.6, .1, mat('#9ecbe0', { roughness: .1, emissive: '#3b5566', emissiveIntensity: .2 }), x, 1.4, BZ + 31.96, { cast: false });
+      const sg = signPlane(n, 6.5, .9, c, n.startsWith('FATURA') ? '#1d2124' : '#ffffff'); sg.position.set(x, 4.6, BZ + 31.97); this.scene.add(sg);
     }
-    this.label(68, 26.6, '🏦 Banka · Kargo · Fatura', '#0b4ea2');
+    this.label(155, BZ + 26.6, '🏦 Banka · Kargo · Fatura', '#0b4ea2');
   }
   private label(x: number, z: number, t: string, c: string) {
     this.box(.1, 2, .1, '#666', x + 2.2, 1, z, { solid: true });
     const l = textSprite(t, c, '#ffffff', .55); l.position.set(x + 2.2, 2.5, z); this.scene.add(l);
   }
 
-  private neighborhood() {
-    const reserved: AABB[] = [
-      { minX: -150, maxX: 150, minZ: 11, maxZ: 28 }, { minX: -56, maxX: -44, minZ: -70, maxZ: 100 }, { minX: 39, maxX: 51, minZ: -70, maxZ: 100 },
-      { minX: -44, maxX: 44, minZ: -30, maxZ: 64 }, { minX: -116, maxX: -72, minZ: 22, maxZ: 60 }, { minX: 74, maxX: 116, minZ: -46, maxZ: -10 },
-      { minX: 51, maxX: 88, minZ: 24, maxZ: 46 }, { minX: 104, maxX: 120, minZ: 4, maxZ: 18 }, { minX: -82, maxX: -68, minZ: -16, maxZ: 0 }, { minX: -70, maxX: -56, minZ: 6, maxZ: 18 },
-    ];
-    const pal = ['#e6dfd7', '#d5dfe5', '#eadccb', '#d8d2e1', '#cfd9d6', '#efd9c3'];
-    for (let x = -128; x <= 128; x += 17) for (let z = -50; z <= 80; z += 17) {
-      const w = 8 + this.rand() * 6, d = 8 + this.rand() * 5, h = 7 + this.rand() * 12, cx = x + (this.rand() - .5) * 4, cz = z + (this.rand() - .5) * 4;
-      const r = { minX: cx - w / 2 - 2, maxX: cx + w / 2 + 2, minZ: cz - d / 2 - 2, maxZ: cz + d / 2 + 2 };
-      if (reserved.some(q => r.minX < q.maxX && r.maxX > q.minX && r.minZ < q.maxZ && r.maxZ > q.minZ)) continue;
-      const c = pal[(this.rand() * pal.length) | 0];
-      this.box(w, h, d, mat(c), cx, h / 2, cz, { solid: true, block: true, map: '#b9b3a8' });
-      this.box(w + .3, .35, d + .3, '#b5533c', cx, h + .17, cz);
-      this.box(w + .05, 1.4, d + .05, '#4a5158', cx, .7, cz, { cast: false });
-      for (let fl = 1; fl < Math.floor(h / 2.8); fl++) for (const sd of [-1, 1]) this.box(w * .72, .9, .06, mat('#5c7e91', { roughness: .2 }), cx, 1.2 + fl * 2.8, cz + sd * (d / 2 + .02), { cast: false });
-    }
-    // sınır duvarı (görünmez)
+  landmark(x: number, z: number, y: number, t: string, c: string) {
+    const l = textSprite(t, c, '#ffffff', 1.1); l.position.set(x, y, z); (l.material as THREE.SpriteMaterial).depthTest = true; l.renderOrder = 0; this.scene.add(l); this.labels.push(l);
+  }
+  labels: THREE.Sprite[] = [];
+  private boundary() {
     const B = BOUNDS;
     this.colliders.push({ minX: B.minX - 5, maxX: B.minX, minZ: B.minZ - 5, maxZ: B.maxZ + 5 }, { minX: B.maxX, maxX: B.maxX + 5, minZ: B.minZ - 5, maxZ: B.maxZ + 5 },
       { minX: B.minX, maxX: B.maxX, minZ: B.minZ - 5, maxZ: B.minZ }, { minX: B.minX, maxX: B.maxX, minZ: B.maxZ, maxZ: B.maxZ + 5 });
+  }
+  /** Orhan Sokak: market önü dar sokak, yaya geçidi ve karşıdaki toprak otopark */
+  private street() {
+    this.box(60, .14, 1.35, '#bdb7ac', 0, .07, 10.85, { cast: false });
+    for (let i = 0; i < 6; i++) this.plane(3, .5, mat('#f6f6f2'), 0, .05, 12 + i * 1.05);
+    const dirt = canvasTex(128, 128, (g, w) => { g.fillStyle = '#9b8466'; g.fillRect(0, 0, w, w); for (let i = 0; i < 900; i++) { g.fillStyle = i % 3 ? '#8a7457' : '#ab9576'; g.fillRect(Math.random() * w, Math.random() * w, 2, 2); } }, 6, 4);
+    const lot = this.plane(28, 14.6, new THREE.MeshStandardMaterial({ map: dirt, roughness: 1, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -10 }), 0, .05, 24.7);
+    lot.renderOrder = 1;
+    this.mapRects.push({ x: 0, z: 24.7, w: 28, d: 14.6, c: '#9b8466' });
+    const wallM = mat('#a7a9a8', { roughness: 1 });
+    this.box(28.6, 7, .4, wallM, 0, 3.5, 32.2, { solid: true, block: true });
+    this.box(.4, 9, 14.6, wallM, 14.2, 4.5, 24.9, { solid: true, block: true });
+    this.box(.4, 2.2, 14.6, mat('#d8cfc0'), -14.2, 1.1, 24.9, { solid: true });
+    this.tree(-11.5, 29.5, 1.2);
+    const sg = textSprite('🅿️ Otopark', '#1d4ed8', '#fff', .55); sg.position.set(-13, 3, 18.2); this.scene.add(sg);
+    const os = signPlane('ORHAN SK.', 3.2, .7, '#41464c', '#f4f1e6'); os.rotation.x = -Math.PI / 2; os.position.set(-9, .06, 14.5); this.scene.add(os);
+    // elektrik direği ve teller (market sağ köşesi)
+    this.box(.32, 9, .32, '#b9b5ad', 15.2, 4.5, 11, { solid: true });
+    this.box(2.4, .12, .12, '#8c877f', 15.2, 8.4, 11);
+    const wire = new THREE.LineBasicMaterial({ color: '#222' });
+    for (const [dx, dz] of [[-40, 0], [0, 26], [30, -4], [-38, 3]] as const) for (const o of [-1, 0, 1]) {
+      const g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(15.2 + o, 8.4, 11), new THREE.Vector3(15.2 + dx / 2, 7.2, 11 + dz / 2), new THREE.Vector3(15.2 + dx + o, 8.2, 11 + dz)]);
+      this.scene.add(new THREE.Line(g, wire));
+    }
   }
   private decor() {
     // kaldırımda yaya bariyerleri ve saksılar
@@ -442,7 +400,8 @@ export class World {
   }
 
   blocked(x: number, z: number, r = 0.35) {
-    return this.colliders.some(c => x + r > c.minX && x - r < c.maxX && z + r > c.minZ && z - r < c.maxZ);
+    if (this.colliders.some(c => x + r > c.minX && x - r < c.maxX && z + r > c.minZ && z - r < c.maxZ)) return true;
+    const q = { x, z }; const pu = this.polys.push(q, r); return Math.abs(pu.x) + Math.abs(pu.z) > 1e-4;
   }
   private validate() {
     const bad: string[] = [];
@@ -451,7 +410,12 @@ export class World {
     if (bad.length) console.warn('[world] engelli görev noktaları:', bad.join(', '));
   }
   // dairesel oyuncu - AABB çözümlemesi
-  collide(p: THREE.Vector3, r = 0.35) {
+  collide(p: { x: number; z: number }, r = 0.35) {
+    return this.push(p, r);
+  }
+  /** itme vektörü döndürür (araç çarpışması için) */
+  push(p: { x: number; z: number }, r = 0.35) {
+    const ox = p.x, oz = p.z;
     for (let it = 0; it < 2; it++) for (const c of this.colliders) {
       const nx = Math.max(c.minX, Math.min(p.x, c.maxX)), nz = Math.max(c.minZ, Math.min(p.z, c.maxZ));
       const dx = p.x - nx, dz = p.z - nz, d2 = dx * dx + dz * dz;
@@ -461,6 +425,8 @@ export class World {
           if (m === l) p.x = c.minX - r; else if (m === rr) p.x = c.maxX + r; else if (m === b) p.z = c.minZ - r; else p.z = c.maxZ + r; }
       }
     }
+    this.polys.push(p, r);
+    return { x: p.x - ox, z: p.z - oz };
   }
   update(dt: number, time: number, actors: { x: number; z: number }[]) {
     for (const d of this.doors) {

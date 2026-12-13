@@ -1,0 +1,127 @@
+import * as THREE from 'three';
+import { mat } from './world';
+import type { World } from './world';
+
+function tex(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d')!);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+const glass = () => mat('#1e2a33', { roughness: .1, metalness: .6 });
+function box(g: THREE.Object3D, w: number, h: number, d: number, m: THREE.Material | string, x: number, y: number, z: number) {
+  const me = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), typeof m === 'string' ? mat(m) : m); me.position.set(x, y, z); me.castShadow = true; me.receiveShadow = true; g.add(me); return me;
+}
+const wheelGeo = new THREE.CylinderGeometry(.36, .36, .26, 16);
+function wheel(g: THREE.Object3D, x: number, z: number, r = 1) {
+  const p = new THREE.Group(); p.position.set(x, .36 * r, z); g.add(p);
+  const w = new THREE.Mesh(wheelGeo, mat('#151515')); w.rotation.z = Math.PI / 2; w.scale.setScalar(r); w.castShadow = true; p.add(w);
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(.2, .2, .28, 10), mat('#b9bec3', { metalness: .7, roughness: .3 })); hub.rotation.z = Math.PI / 2; hub.scale.setScalar(r); p.add(hub);
+  return p;
+}
+function livery(text: string, w: number, h: number, bg: string, fg: string) {
+  const t = tex(512, 96, g => { g.fillStyle = bg; g.fillRect(0, 0, 512, 96); g.fillStyle = fg; g.font = '900 52px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 256, 52); });
+  return new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: t, transparent: bg === 'rgba(0,0,0,0)' }));
+}
+function lights(g: THREE.Object3D, hw: number, y: number, zf: number, zr: number) {
+  for (const s of [-1, 1]) { box(g, .38, .16, .05, mat('#fffbe6', { emissive: '#fff4c2', emissiveIntensity: .6 }), s * (hw - .3), y, zf); box(g, .14, .4, .05, mat('#c1121f', { emissive: '#7a0b12', emissiveIntensity: .5 }), s * (hw - .08), y + .2, zr); }
+}
+
+export type VehKind = 'vw' | 'ford' | 'tucson' | 'c3';
+export const VEH_NAMES: Record<VehKind, string> = { vw: 'Siyah VW Transporter', ford: 'Ford Transit Panelvan', tucson: 'Hyundai Tucson', c3: 'Citroën C3' };
+
+function buildVW(g: THREE.Group, front: THREE.Group[]) {
+  const black = mat('#0d0f12', { roughness: .25, metalness: .55 }), chrome = mat('#cfd3d6', { metalness: .9, roughness: .2 });
+  box(g, 1.92, 1.05, 4.9, black, 0, .95, 0);                 // gövde alt
+  box(g, 1.88, .75, 3.85, black, 0, 1.82, -.45);             // kabin üst
+  box(g, 1.9, .5, 3.6, glass(), 0, 1.84, -.5);               // yan camlar bandı
+  const ws = box(g, 1.78, .78, .08, glass(), 0, 1.78, 1.55); ws.rotation.x = -.42; // ön cam
+  box(g, 1.9, .5, .9, black, 0, 1.25, 2.05);                 // kaput
+  box(g, 1.2, .26, .06, chrome, 0, 1.08, 2.47); box(g, 1.2, .05, .07, chrome, 0, 1.22, 2.47);
+  const logo = new THREE.Mesh(new THREE.CircleGeometry(.14, 24), new THREE.MeshStandardMaterial({ map: tex(64, 64, c => { c.fillStyle = '#d7dbde'; c.beginPath(); c.arc(32, 32, 31, 0, 7); c.fill(); c.strokeStyle = '#1b3b6f'; c.lineWidth = 5; c.beginPath(); c.arc(32, 32, 26, 0, 7); c.stroke(); c.fillStyle = '#1b3b6f'; c.font = '900 26px Arial'; c.textAlign = 'center'; c.fillText('VW', 32, 42); }), metalness: .6, roughness: .3 }));
+  logo.position.set(0, 1.12, 2.505); g.add(logo);
+  box(g, 1.96, .28, .25, '#1a1a1a', 0, .5, 2.42); box(g, 1.96, .28, .2, '#1a1a1a', 0, .5, -2.42);
+  for (const s of [-1, 1]) { const l = livery('PEHLİVAN MARKET', 2.4, .32, 'rgba(0,0,0,0)', '#ffffff'); l.position.set(s * .965, 1.05, -.6); l.rotation.y = s * Math.PI / 2; g.add(l); }
+  lights(g, .96, 1.05, 2.48, -2.46);
+  front.push(wheel(g, .86, 1.55), wheel(g, -.86, 1.55)); wheel(g, .86, -1.55); wheel(g, -.86, -1.55);
+}
+function buildFord(g: THREE.Group, front: THREE.Group[]) {
+  const white = mat('#f4f5f3', { roughness: .35, metalness: .2 });
+  box(g, 2.05, 2.25, 4.6, white, 0, 1.62, -.75);           // yüksek tavan kapalı kasa
+  box(g, 2.0, 1.25, 1.4, white, 0, 1.12, 2.15);            // kabin altı
+  const ws = box(g, 1.9, .95, .08, glass(), 0, 2.05, 1.62); ws.rotation.x = -.5;
+  box(g, 1.98, .7, 1.1, white, 0, 2.15, 1.2);              // kabin üstü
+  for (const s of [-1, 1]) box(g, .05, .55, .8, glass(), s * 1.0, 2.05, 1.55);
+  box(g, 1.9, .55, .7, white, 0, 1.25, 2.95);              // kısa kaput
+  box(g, 1.5, .4, .06, '#151618', 0, .95, 3.31); box(g, 2.05, .3, .22, '#202225', 0, .5, 3.28); box(g, 2.05, .3, .2, '#202225', 0, .5, -3.05);
+  const logo = new THREE.Mesh(new THREE.CircleGeometry(.13, 20), mat('#1c3f94')); logo.scale.x = 1.8; logo.position.set(0, 1.18, 3.31); g.add(logo);
+  for (const s of [-1, 1]) {
+    const l = livery('PEHLİVAN MARKET', 3.8, .7, '#f4f5f3', '#c8202f'); l.position.set(s * 1.03, 1.9, -.9); l.rotation.y = s * Math.PI / 2; g.add(l);
+    const l2 = livery('Osmangazi · Bursa', 3.0, .3, '#f4f5f3', '#334155'); l2.position.set(s * 1.03, 1.38, -.9); l2.rotation.y = s * Math.PI / 2; g.add(l2);
+  }
+  const back = livery('PEHLİVAN', 1.6, .4, '#f4f5f3', '#c8202f'); back.position.set(0, 2.0, -3.06); back.rotation.y = Math.PI; g.add(back);
+  lights(g, 1.0, 1.15, 3.32, -3.06);
+  front.push(wheel(g, .9, 2.25, 1.05), wheel(g, -.9, 2.25, 1.05)); wheel(g, .9, -1.85, 1.05); wheel(g, -.9, -1.85, 1.05); wheel(g, .6, -1.85, 1.05); wheel(g, -.6, -1.85, 1.05);
+}
+function buildCar(g: THREE.Group, color: string, len: number, h: number) {
+  const m = mat(color, { roughness: .3, metalness: .4 });
+  box(g, 1.8, .7, len, m, 0, .72, 0); box(g, 1.65, h - 1.05, len * .55, m, 0, h - .35, -.15);
+  box(g, 1.67, (h - 1.05) * .7, len * .5, glass(), 0, h - .38, -.15);
+  lights(g, .9, .85, len / 2 + .01, -len / 2 - .01);
+  wheel(g, .8, len * .32); wheel(g, -.8, len * .32); wheel(g, .8, -len * .32); wheel(g, -.8, -len * .32);
+}
+
+export class Vehicle {
+  group = new THREE.Group(); body = new THREE.Group(); front: THREE.Group[] = [];
+  x = 0; z = 0; h = 0; v = 0; steer = 0;
+  driver: string | null = null; driverName = ''; remoteAt = 0; lastBy = '';
+  circles: number[]; r: number; maxV: number; wheelBase: number; len: number;
+  plate: THREE.Sprite | null = null;
+  constructor(public id: VehKind, public drivable: boolean, scene: THREE.Scene) {
+    if (id === 'vw') { buildVW(this.body, this.front); this.circles = [-1.6, 0, 1.6]; this.r = .98; this.maxV = 19; this.wheelBase = 3.0; this.len = 4.9; }
+    else if (id === 'ford') { buildFord(this.body, this.front); this.circles = [-2.3, -.8, .8, 2.4]; this.r = 1.04; this.maxV = 17; this.wheelBase = 3.75; this.len = 6.4; }
+    else if (id === 'tucson') { buildCar(this.body, '#8d9296', 4.5, 1.65); this.circles = [-1.4, 0, 1.4]; this.r = .93; this.maxV = 0; this.wheelBase = 2.7; this.len = 4.5; }
+    else { buildCar(this.body, '#d8c7a4', 4.0, 1.5); this.circles = [-1.2, 0, 1.2]; this.r = .88; this.maxV = 0; this.wheelBase = 2.5; this.len = 4; }
+    this.group.add(this.body); scene.add(this.group);
+  }
+  place(x: number, z: number, h: number) { this.x = x; this.z = z; this.h = h; this.sync(); }
+  sync() { this.group.position.set(this.x, 0, this.z); this.group.rotation.y = this.h; for (const f of this.front) f.rotation.y = this.steer * .6; }
+  circlePos(i: number) { const o = this.circles[i]; return { x: this.x + Math.sin(this.h) * o, z: this.z + Math.cos(this.h) * o }; }
+  /** Arcade fizik. Dönüş: çarpma şiddeti (m/s) ve yaya çarpması */
+  drive(dt: number, inp: { gas: number; steer: number; hand: boolean }, world: World, others: Vehicle[], peds: { x: number; z: number; hit?: () => void }[]) {
+    // hız
+    const g = inp.gas;
+    if (g > 0) this.v += (this.v < -.3 ? 11 : 5.2 * (1 - Math.max(0, this.v) / this.maxV)) * g * dt;
+    else if (g < 0) this.v += (this.v > .3 ? -11 : -4 * (1 + Math.min(0, this.v) / 6)) * -g * dt;
+    else { const d = 2.2 * dt; this.v = Math.abs(this.v) < d ? 0 : this.v - Math.sign(this.v) * d; }
+    if (inp.hand) { const d = 14 * dt; this.v = Math.abs(this.v) < d ? 0 : this.v - Math.sign(this.v) * d; }
+    // direksiyon: yumuşak, hızla azalan açı (kolay sürüş)
+    this.steer += (inp.steer - this.steer) * Math.min(1, dt * (inp.steer ? 5 : 7));
+    const maxA = .62 / (1 + Math.abs(this.v) / 10);
+    this.h += this.v / this.wheelBase * Math.tan(this.steer * maxA) * dt * (inp.hand && Math.abs(this.v) > 4 ? 1.6 : 1);
+    this.x += Math.sin(this.h) * this.v * dt; this.z += Math.cos(this.h) * this.v * dt;
+    // çarpışma
+    let impact = 0, ped = false;
+    const fx = Math.sin(this.h), fz = Math.cos(this.h);
+    for (let i = 0; i < this.circles.length; i++) {
+      const p = this.circlePos(i), q = { x: p.x, z: p.z };
+      let push = world.push(q, this.r);
+      for (const o of others) if (o !== this) for (let k = 0; k < o.circles.length; k++) {
+        const c = o.circlePos(k), dx = q.x - c.x, dz = q.z - c.z, d = Math.hypot(dx, dz), m = this.r + o.r;
+        if (d < m && d > 1e-4) { const pu = (m - d) / d; q.x += dx * pu; q.z += dz * pu; push = { x: push.x + dx * pu, z: push.z + dz * pu }; }
+      }
+      const pl = Math.hypot(push.x, push.z);
+      if (pl > 1e-4) {
+        this.x += push.x; this.z += push.z;
+        const nx = push.x / pl, nz = push.z / pl; const vn = -(fx * nx + fz * nz) * this.v; // normal yönündeki hız
+        if (vn > impact) impact = vn;
+      }
+    }
+    if (impact > 2.4) this.v *= -.25; else if (impact > .2) this.v *= .9;
+    for (const p of peds) {
+      if (Math.abs(this.v) < 1.2) continue;
+      for (let i = 0; i < this.circles.length; i++) { const c = this.circlePos(i); if (Math.hypot(p.x - c.x, p.z - c.z) < this.r + .35) { ped = true; p.hit?.(); break; } }
+    }
+    this.sync();
+    for (const w of this.body.children) if (w instanceof THREE.Group) w.children[0].rotation.x += this.v * dt / .36;
+    return { impact, ped };
+  }
+}

@@ -4,6 +4,9 @@ import { World, isInsideMarket, mat } from './world';
 import { Avatar, Npc } from './avatar';
 import { Net, localPlayers, type PosMsg, type PresenceMeta, type NetMode, type ConnState } from './net';
 import { Audio } from './audio';
+import { Vehicle, VEH_NAMES } from './vehicles';
+import { custOf, activeSlots, scoreToPoints, type Scenario } from './customers';
+import { cityMapCanvas, GEO } from './city';
 import { TASKS, TASK_BY_ID, CATEGORY_META, HELPS, HELP_COOLDOWN, MAX_ACTIVE, RANKS, rankOf, keyOf, today, fmt, esc, blankPlayer, taskDuration, type PlayerData, type Task, type Category } from './data';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -22,7 +25,7 @@ renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
 const world = new World();
 const scene = world.scene;
-const camera = new THREE.PerspectiveCamera(60, 1, .1, 2000);
+const camera = new THREE.PerspectiveCamera(60, 1, .2, 2000);
 const audio = new Audio();
 world.onDoor = () => audio.play('door');
 
@@ -51,7 +54,8 @@ const net = new Net({
   presence(list) { online = list; syncPeers(); renderPanelSoon(); $('onlineCount').textContent = String(Math.max(1, list.length)); },
   status(text, _mode: NetMode) { $('connStatus').textContent = text; },
   conn(s) { onConn(s); },
-  peerJoined() { forcePos = true; },
+  peerJoined() { forcePos = true; for (const v of vehicles) if (v.lastBy === me?.id && !driving) sendVeh(v, ''); },
+  ev(k, d) { onEv(k, d); },
 });
 let forcePos = false, wasConnected = false;
 function onConn(s: ConnState) {
@@ -114,11 +118,107 @@ const npcs: Npc[] = [];
 const shirts = ['#3a86ff', '#ff006e', '#8338ec', '#06d6a0', '#fb8500', '#118ab2', '#e9c46a', '#6d4c41'];
 const inside: [number, number][] = [[-4, 4], [-4, -7], [0, -7], [0, 3.8], [4, 3.8], [4, -7], [-8.4, -7], [-8.4, 3]];
 for (let i = 0; i < 3; i++) npcs.push(new Npc(i % 2 ? [...inside].reverse() : inside, { shirt: shirts[i], cap: '#333', apron: false, basket: true, skin: ['#c98f6c', '#f1c9a5', '#e9b48f'][i] }, 1.1, scene));
-const sidewalks: [number, number][][] = [
-  [[-120, 12.2], [120, 12.2]], [[110, 24], [-110, 24]], [[-40, 24], [-40, 70], [40, 70], [40, 24]], [[-1.5, 30], [-1.5, 62], [18, 62], [18, 30]],
-  [[-58, -40], [-58, 80]], [[53, 80], [53, -40]], [[-90, 27], [-60, 27], [-60, 12]], [[95, -14], [95, 12], [60, 12]],
-];
+const sidewalks: [number, number][][] = [];
+{ const near = GEO.roads.filter(r => r.w <= 8 && r.p.length >= 2 && r.p.some(([x, z]) => Math.hypot(x, z) < 160)); for (let i = 0; i < Math.min(12, near.length); i++) { const r = near[(i * 5) % near.length]; const off = r.w / 2 + .6; const pts = r.p.map(([x, z], j) => { const q = r.p[Math.min(j + 1, r.p.length - 1)], o = r.p[Math.max(j - 1, 0)]; let dx = q[0] - o[0], dz = q[1] - o[1]; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l; return [x - dz * off, z + dx * off] as [number, number]; }); sidewalks.push([...pts, ...pts.slice(1, -1).reverse()]); } }
 sidewalks.forEach((p, i) => { npcs.push(new Npc(p, { shirt: shirts[(i + 3) % shirts.length], cap: shirts[i % shirts.length], apron: false, skin: ['#c98f6c', '#f1c9a5', '#e9b48f', '#a8714f'][i % 4] }, 1.3 + (i % 3) * .2, scene)); });
+
+// ---------- Araçlar (Orhan Sk. karşısındaki toprak otopark, burnu markete dönük) ----------
+const vehicles: Vehicle[] = [];
+const vw = new Vehicle('vw', true, scene); vw.place(-7.8, 24.6, Math.PI);
+const tucson = new Vehicle('tucson', false, scene); tucson.place(-2.6, 24.8, Math.PI);
+const c3 = new Vehicle('c3', false, scene); c3.place(2.4, 25.0, Math.PI);
+const ford = new Vehicle('ford', true, scene); ford.place(8.1, 24.2, Math.PI);
+vehicles.push(vw, tucson, c3, ford);
+const vehById = (id: string) => vehicles.find(v => v.id === id);
+let driving: Vehicle | null = null, crashCd = 0, vehT = 0, custT = 0, takenAt: Record<string, number> = {}, taskCrash: Record<string, number> = {};
+const DRV_TIMEOUT = 4500;
+function vehBusy(v: Vehicle) { return !!v.driver && v.driver !== me?.id && performance.now() - v.remoteAt < DRV_TIMEOUT; }
+function sendVeh(v: Vehicle, by: string) { net.sendEv('veh', { v: v.id, by, n: me?.name ?? '', x: +v.x.toFixed(2), z: +v.z.toFixed(2), h: +v.h.toFixed(3), s: +v.v.toFixed(1) }); }
+function plateFor(v: Vehicle, name: string) {
+  if (v.plate) { v.group.remove(v.plate); v.plate = null; }
+  if (name) { const s = labelSprite('🚐 ' + name, '#1d2124', '#fff'); s.position.y = v.id === 'ford' ? 3.6 : 2.9; v.group.add(s); v.plate = s; }
+}
+const vehTarget = new Map<string, { x: number; z: number; h: number }>();
+function onEv(k: string, d: Record<string, unknown>) {
+  if (k === 'veh') {
+    const v = vehById(String(d.v)); if (!v || !v.drivable) return; const by = String(d.by ?? '');
+    if (by && me && by === me.id) return;
+    if (driving === v && by && me && by < me.id) { exitVehicle(true); toast(String(d.n) + ' bu araca bindi — araçtan indin', 3000); }
+    if (by) { if (v.driver !== by) plateFor(v, String(d.n)); v.driver = by; v.driverName = String(d.n); v.remoteAt = performance.now(); v.lastBy = by; }
+    else { if (v.driver) plateFor(v, ''); v.driver = null; v.lastBy = String(d.n ?? ''); }
+    if (driving !== v) vehTarget.set(v.id, { x: Number(d.x), z: Number(d.z), h: Number(d.h) });
+  } else if (k === 'cust') {
+    const kk = Number(d.k); if (d.done) custDone.add(kk); else if (d.by) custClaim.set(kk, { by: String(d.by), n: String(d.n ?? ''), at: Date.now() });
+  }
+}
+function nearVehicle() { let best: Vehicle | null = null, bd = 1e9; for (const v of vehicles) { if (!v.drivable) continue; const d = Math.hypot(P.x - v.x, P.z - v.z); if (d < v.len / 2 + 1.6 && d < bd) { bd = d; best = v; } } return best; }
+function enterVehicle(v: Vehicle) {
+  if (!me) return; if (vehBusy(v)) { toast((v.driverName || 'Başka biri') + ' bu aracı kullanıyor'); audio.play('error'); return; }
+  driving = v; v.driver = me.id; v.lastBy = me.id; v.v = 0; working = null; hero.group.visible = false; document.body.classList.add('driving');
+  plateFor(v, me.name); sendVeh(v, me.id); audio.play('door'); yaw = v.h + Math.PI; pitch = .32;
+  toast('🚐 ' + VEH_NAMES[v.id] + (isTouch ? ' — ◀ ▶ direksiyon, GAZ / FREN' : ' — W/↑ gaz · S/↓ fren-geri · A/D direksiyon · Boşluk el freni · E/F in'), 4500);
+}
+function exitVehicle(kicked = false) {
+  const v = driving; if (!v || !me) return; driving = null; document.body.classList.remove('driving');
+  v.v = 0; v.driver = null; plateFor(v, ''); if (!kicked) sendVeh(v, '');
+  const side = [[1.9, .6], [-1.9, .6], [0, -v.len / 2 - 1.2], [0, v.len / 2 + 1.2]];
+  for (const [ox, oz] of side) { const x = v.x + Math.cos(v.h) * ox + Math.sin(v.h) * oz, z = v.z - Math.sin(v.h) * ox + Math.cos(v.h) * oz; if (!world.blocked(x, z, .4)) { P.set(x, 0, z); break; } }
+  world.collide(P); hero.group.visible = true; audio.play('door'); persist(true);
+}
+function crash(impact: number, ped: boolean) {
+  if (!me || crashCd > 0) return;
+  const pen = ped ? Math.min(40, Math.round(20 + impact * 1.5)) : Math.max(5, Math.min(25, Math.round(5 + (impact - 2.4) * 2.2)));
+  crashCd = 2.2; me.points = Math.max(0, me.points - pen);
+  me.log = [{ id: ped ? 'crash-ped' : 'crash', p: -pen, at: Date.now() }, ...me.log].slice(0, 20);
+  for (const t of me.active) taskCrash[t] = (taskCrash[t] ?? 0) + 1;
+  floatText('-' + pen, '#c8202f'); audio.play('crash'); toast((ped ? '🚑 Yayaya çarptın! ' : '💥 Kaza! ') + '-' + pen + ' puan · yavaş ve dikkatli sür', 2600, true);
+  $('crashFx').classList.remove('on'); void $('crashFx').offsetWidth; $('crashFx').classList.add('on');
+  persist(true); renderAll(); void net.updateMeta(metaOf());
+}
+
+// ---------- Kızgın müşteriler ----------
+interface Cust { k: number; av: Avatar; sc: Scenario; name: string; x: number; z: number; t: number; leaving: number }
+const custs = new Map<number, Cust>(), custDone = new Set<number>(JSON.parse(localStorage.getItem('pm3_cust') || '[]') as number[]);
+const custClaim = new Map<number, { by: string; n: string; at: number }>();
+let talking: { c: Cust; step: number; total: number } | null = null;
+function syncCustomers() {
+  const live = new Set(activeSlots());
+  for (const k of live) if (!custs.has(k) && !custDone.has(k)) {
+    const o = custOf(k); const av = new Avatar({ shirt: o.shirt, cap: '#444', apron: false, skin: '#e0ac85', name: '😠 ' + o.name, rank: o.sc.title, rankColor: '#ffb4a2' });
+    av.group.position.set(o.spot[0], 0, o.spot[1]); scene.add(av.group); custs.set(k, { k, av, sc: o.sc, name: o.name, x: o.spot[0], z: o.spot[1], t: 0, leaving: 0 });
+  }
+  for (const [k, c] of custs) if ((!live.has(k) || custDone.has(k)) && !c.leaving && talking?.c !== c) { c.av.dispose(); custs.delete(k); }
+}
+function nearCust() { for (const c of custs.values()) if (!c.leaving && Math.hypot(P.x - c.x, P.z - c.z) < 2.2) return c; return null; }
+function claimedByOther(c: Cust) { const cl = custClaim.get(c.k); return cl && cl.by !== me?.id && Date.now() - cl.at < 60000 ? cl : null; }
+function talk(c: Cust) {
+  if (!me) return; const cl = claimedByOther(c); if (cl) { toast(cl.n + ' bu müşteriyle ilgileniyor'); return; }
+  net.sendEv('cust', { k: c.k, by: me.id, n: me.name }); custClaim.set(c.k, { by: me.id, n: me.name, at: Date.now() });
+  talking = { c, step: 0, total: 0 }; renderDlg(''); $('dlg').classList.remove('hide'); audio.play('click');
+}
+function renderDlg(reply: string) {
+  if (!talking) return; const { c, step } = talking; const st = c.sc.steps[step];
+  $('dlgBody').innerHTML = '<div class="dh">' + c.sc.icon + ' <b>' + esc(c.name) + '</b> · ' + esc(c.sc.title) + ' <small>Adım ' + (step + 1) + '/' + c.sc.steps.length + '</small></div>' + (reply ? '<p class="rp">' + esc(reply) + '</p>' : '') + '<p class="say">“' + esc(st.say) + '”</p>' +
+    st.opts.map((o, i) => ({ o, i })).sort((a, b) => ((a.i * 7 + c.k) % 3) - ((b.i * 7 + c.k) % 3)).map(({ o, i }) => '<button data-o="' + i + '">' + esc(o.t) + '</button>').join('') + '<button class="mut" data-o="x">Vazgeç</button>';
+}
+function pickOpt(i: number) {
+  if (!talking || !me) return; const { c } = talking; const st = c.sc.steps[talking.step], o = st.opts[i];
+  talking.total += o.s;
+  if (o.s < 0 && talking.total < 0) return endTalk(o.r);
+  talking.step++;
+  if (talking.step >= c.sc.steps.length) return endTalk(o.r);
+  renderDlg(o.r);
+}
+function endTalk(reply: string) {
+  if (!talking || !me) return; const { c, total } = talking; talking = null; $('dlg').classList.add('hide');
+  const pts = scoreToPoints(total); me.points = Math.max(0, me.points + pts); me.taskCounts.cust = (me.taskCounts.cust ?? 0) + 1;
+  me.log = [{ id: 'cust-' + c.sc.id, p: pts, at: Date.now() }, ...me.log].slice(0, 20);
+  custDone.add(c.k); localStorage.setItem('pm3_cust', JSON.stringify([...custDone].slice(-30))); net.sendEv('cust', { k: c.k, by: me.id, done: 1 });
+  const happy = pts >= 25; c.av.showEmote(happy ? '😊' : '😡'); c.av.setPlate(c.name, happy ? 'Mutlu ayrıldı' : 'Kızgın gitti', happy ? '#4cc38a' : '#ff6b6b'); c.leaving = 3;
+  floatText((pts >= 0 ? '+' : '') + pts, happy ? '#22a861' : '#c8202f'); audio.play(happy ? 'done' : 'error');
+  toast(happy ? '🤝 ' + reply + ' Müşteri memnun: +' + pts + ' puan' : '😡 ' + reply + ' Müşteri kızgın gitti: ' + pts + ' puan', 3800, happy);
+  persist(true); renderAll(); void net.updateMeta(metaOf());
+}
 
 // ---------- Görev işaretleri / ışık sütunları ----------
 interface Marker { g: THREE.Group; ring: THREE.Mesh; beam: THREE.Mesh; gem: THREE.Mesh; label: THREE.Sprite; key: string }
@@ -184,11 +284,14 @@ arrow.visible = false; scene.add(arrow);
 const keys: Record<string, boolean> = {};
 let joy: { x: number; y: number; full?: boolean } = { x: 0, y: 0 }, sprintToggle = false;
 let camMode: 'third' | 'first' | 'orbit' = 'third';
-let yaw = Math.PI, pitch = .38, dist = 6.5, orbitAng = 0;
+let yaw = Math.PI, pitch = .38, dist = 6.5, orbitAng = 0, camDragAt = 0;
+const drv = { l: false, r: false, g: false, b: false };
 addEventListener('keydown', e => {
   if ((e.target as HTMLElement).tagName === 'INPUT' || (e.target as HTMLElement).tagName === 'TEXTAREA') return;
   const k = e.key.toLowerCase(); keys[k] = true;
   if (!me) return;
+  if (driving && k === ' ') { e.preventDefault(); return; }
+  if (k === 'f' && (driving || nearVehicle())) { if (driving) exitVehicle(); else enterVehicle(nearVehicle()!); return; }
   if (k === 'e' || k === ' ') { e.preventDefault(); interact(); }
   else if (k === 'v') cycleCam();
   else if (k === 'tab') { e.preventDefault(); togglePanel(); }
@@ -204,10 +307,12 @@ addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
     if (!drag || e.pointerId !== drag.id) return;
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY; drag.moved += Math.abs(dx) + Math.abs(dy);
     const s = isTouch ? .0055 : .0045; yaw -= dx * s; if (camMode === 'orbit') orbitAng -= dx * s;
-    pitch = Math.max(camMode === 'first' ? -1.2 : .05, Math.min(1.3, pitch + dy * s));
+    pitch = Math.max(camMode === 'first' ? -1.2 : -.35, Math.min(1.35, pitch + dy * s)); camDragAt = performance.now();
   });
   const up = (e: PointerEvent) => { if (drag && e.pointerId === drag.id) { if (drag.moved < 6 && me && !isTouch) interact(); drag = null; } };
   canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', () => { drag = null; });
+  canvas.addEventListener('dblclick', () => { if (!isTouch && me) void canvas.requestPointerLock?.(); });
+  addEventListener('mousemove', e => { if (document.pointerLockElement !== canvas) return; yaw -= e.movementX * .0028; if (camMode === 'orbit') orbitAng -= e.movementX * .0028; pitch = Math.max(camMode === 'first' ? -1.2 : -.35, Math.min(1.35, pitch + e.movementY * .0028)); camDragAt = performance.now(); });
   canvas.addEventListener('wheel', e => { e.preventDefault(); dist = Math.max(2.5, Math.min(18, dist * (e.deltaY > 0 ? 1.1 : .9))); }, { passive: false });
 }
 { // sanal joystick
@@ -243,13 +348,18 @@ function take(t: Task) {
   if (p.active.includes(t.id)) return;
   if (p.active.length >= MAX_ACTIVE) { toast('Aynı anda en fazla ' + MAX_ACTIVE + ' görev alabilirsin'); audio.play('error'); return; }
   const by = takenBy(t.id); if (by) { toast(by.name + ' bu görevi yapıyor'); audio.play('error'); return; }
-  p.active.push(t.id); p.progress[t.id] = { s: 0, t: 0 }; persist(true); audio.play('take');
+  p.active.push(t.id); p.progress[t.id] = { s: 0, t: 0 }; takenAt[t.id] = Date.now(); taskCrash[t.id] = 0; persist(true); audio.play('take');
   toast('Görev senin: ' + t.title + (t.steps.length > 1 ? ' · ' + t.steps.length + ' adım' : '') + ' — sarı ışığa git!');
   computeTargets(); renderAll();
 }
 function finish(t: Task) {
   const p = cur()!; const before = rankOf(p.points).rank.name;
-  const bonus = Math.random() < .18 ? 5 + Math.floor(Math.random() * 11) : 0;
+  let bonus = Math.random() < .18 ? 5 + Math.floor(Math.random() * 11) : 0;
+  if (t.veh) {
+    const safe = !taskCrash[t.id], fast = takenAt[t.id] && (Date.now() - takenAt[t.id]) / 1000 < t.veh;
+    if (safe) { bonus += 15; setTimeout(() => toast('🛡️ Kazasız sürüş bonusu: +15 puan'), 1200); }
+    if (fast) { bonus += 20; setTimeout(() => toast('⏱️ Zamanında teslimat bonusu: +20 puan'), 2400); }
+  }
   p.active = p.active.filter(i => i !== t.id); delete p.progress[t.id];
   p.points += t.points + bonus; p.done++; p.dayDone++; p.taskCounts[t.id] = (p.taskCounts[t.id] ?? 0) + 1;
   if (!p.completed.includes(t.id)) p.completed.push(t.id);
@@ -263,12 +373,15 @@ function finish(t: Task) {
 }
 function nearest(radius: number) {
   let best: Target | null = null, bd = radius;
-  for (const t of targets) { const r = Math.abs(t.z) > 10.5 || Math.abs(t.x) > 14.5 ? 2.2 : 1.4; const d = Math.hypot(P.x - t.x, P.z - t.z); if (d < Math.min(bd, r)) { bd = d; best = t; } }
+  for (const t of targets) { const r = driving ? 6 : Math.abs(t.z) > 10.5 || Math.abs(t.x) > 14.5 ? 2.2 : 1.4; const d = Math.hypot(P.x - t.x, P.z - t.z); if (d < Math.min(bd, r)) { bd = d; best = t; } }
   return best;
 }
 let near: Target | null = null;
 function interact() {
-  if (!me) return;
+  if (!me || talking) return;
+  if (driving) { if (near && near.kind === 'task' && Math.abs(driving.v) < 1.5) { const t = TASK_BY_ID.get(near.id)!; if (!me.active.includes(t.id)) take(t); else if (working?.id === t.id) working = null; else { working = { id: t.id }; audio.play('click'); } } else exitVehicle(); return; }
+  const nc = nearCust(); if (nc) { talk(nc); return; }
+  const nv = nearVehicle(); if (nv && !near) { enterVehicle(nv); return; }
   if (!near) { if (working) { working = null; } return; }
   if (near.kind === 'help') { if (!helpJob) { helpJob = { id: near.id, t: 0 }; audio.play('click'); } return; }
   const t = TASK_BY_ID.get(near.id)!;
@@ -323,8 +436,8 @@ function renderPanel() {
       return '<div class="pp"><i style="background:' + o.color + '"></i><span>' + esc(o.name) + (isMe ? ' (sen)' : '') + '<small>' + o.rank + ' · ' + o.points + ' puan · ' + (tt ? 'Çalışıyor: ' + esc(tt.title) : 'Geziniyor') + '</small></span><b>' + where + '</b></div>';
     }).join('');
   } else {
-    h = me.log.length ? '<ul class="log">' + me.log.map(l => { const t = TASK_BY_ID.get(l.id); const hp = HELPS.find(x => x.id === l.id); const d = new Date(l.at);
-      return '<li><span>' + esc(t?.title ?? hp?.title ?? 'Görev') + ' <small class="mut">' + d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' }) + ' ' + d.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }) + '</small></span><b>+' + l.p + '</b></li>'; }).join('') + '</ul>' : '<p class="empty">Tamamlanan görevler burada görünür.</p>';
+    h = me.log.length ? '<ul class="log">' + me.log.map(l => { const t = TASK_BY_ID.get(l.id); const hp = HELPS.find(x => x.id === l.id); const d = new Date(l.at); const sp = l.id === 'crash' ? '💥 Kaza' : l.id === 'crash-ped' ? '🚑 Yayaya çarpma' : l.id.startsWith('cust-') ? '🗣️ Kızgın müşteri' : l.id === 'bonus' ? '🎁 Sürüş bonusu' : '';
+      return '<li><span>' + esc(sp || t?.title || hp?.title || 'Görev') + ' <small class="mut">' + d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' }) + ' ' + d.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }) + '</small></span><b' + (l.p < 0 ? ' class="neg"' : '') + '>' + (l.p < 0 ? '' : '+') + l.p + '</b></li>'; }).join('') + '</ul>' : '<p class="empty">Tamamlanan görevler burada görünür.</p>';
     h += '<div class="sec">İstatistik</div><p class="empty">Toplam ' + me.done + ' görev · ' + me.completed.length + '/' + TASKS.length + ' farklı görev denendi.</p>';
   }
   $('panelBody').innerHTML = h;
@@ -356,6 +469,7 @@ addEventListener('resize', () => { if (!isMobileUI()) document.body.classList.re
     if (b.dataset.emote) { emote(b.dataset.emote); close(); return; }
     const a = b.dataset.act;
     if (a === 'cam') cycleCam(); else if (a === 'sound') toggleSound(); else if (a === 'exit') { close(); void logout(); return; }
+    else if (a === 'bigmap') { document.body.classList.toggle('bigmap'); }
     else if (a === 'map') { document.body.classList.toggle('nomap'); localStorage.setItem('pm3_nomap', document.body.classList.contains('nomap') ? '1' : '0'); }
     if (a !== 'sound' && a !== 'map') close();
   });
@@ -363,6 +477,13 @@ addEventListener('resize', () => { if (!isMobileUI()) document.body.classList.re
   if (localStorage.getItem('pm3_nomap') === '1') document.body.classList.add('nomap');
 }
 
+// araç dokunmatik kontrolleri
+for (const [id, k] of [['dL', 'l'], ['dR', 'r'], ['dG', 'g'], ['dB', 'b']] as const) {
+  const b = $(id); const on = (v: boolean) => (e: Event) => { e.preventDefault(); drv[k] = v; b.classList.toggle('on', v); };
+  b.addEventListener('pointerdown', e => { b.setPointerCapture((e as PointerEvent).pointerId); on(true)(e); }); b.addEventListener('pointerup', on(false)); b.addEventListener('pointercancel', on(false)); b.addEventListener('lostpointercapture', on(false));
+}
+$('dX').addEventListener('click', () => interact());
+$('dlg').addEventListener('click', e => { const b = (e.target as HTMLElement).closest('button[data-o]') as HTMLButtonElement | null; if (!b) return; if (b.dataset.o === 'x') { talking = null; $('dlg').classList.add('hide'); return; } pickOpt(+b.dataset.o!); });
 // ---------- Giriş ----------
 function renderKnown() {
   const all = new Map<string, PlayerData>(); for (const p of Object.values(localPlayers())) all.set(p.id, p); for (const p of players.values()) all.set(p.id, p);
@@ -386,25 +507,29 @@ $('loginForm').addEventListener('submit', async e => {
   localStorage.setItem('pm3_last', name);
   players.set(me.id, me);
   hero.group.visible = true;
-  if (me.pos && Number.isFinite(me.pos.x)) { P.set(me.pos.x, 0, me.pos.z); hero.group.rotation.y = me.pos.ry; yaw = me.pos.ry + Math.PI; toast('📍 Kaldığın yerden devam ediyorsun'); }
+  if (me.pos && Number.isFinite(me.pos.x) && localStorage.getItem('pm3_world') === 'osm1') { P.set(me.pos.x, 0, me.pos.z); hero.group.rotation.y = me.pos.ry; yaw = me.pos.ry + Math.PI; toast('📍 Kaldığın yerden devam ediyorsun'); }
   else { P.set(0, 0, 13); hero.group.rotation.y = Math.PI; yaw = 0; }
+  localStorage.setItem('pm3_world', 'osm1');
   world.collide(P);
   $('login').classList.add('hide'); $('hud').classList.remove('hide');
   await net.join(metaOf()); persist(true);
   computeTargets(); renderAll();
   toast('Hoş geldin ' + name + '! Görev panelinden iş üstlen 💪', 3500, true);
 });
-async function logout() { if (!me) return; persist(true); working = null; await net.leave(); me = null; hero.group.visible = false; for (const p of peers.values()) p.av.dispose(); peers.clear(); computeTargets(); $('hud').classList.add('hide'); $('login').classList.remove('hide'); renderKnown(); }
+async function logout() { if (!me) return; if (driving) exitVehicle(); persist(true); working = null; await net.leave(); me = null; hero.group.visible = false; for (const p of peers.values()) p.av.dispose(); peers.clear(); computeTargets(); $('hud').classList.add('hide'); $('login').classList.remove('hide'); renderKnown(); }
 addEventListener('pagehide', () => { if (me) persist(true); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && me) persist(true); });
 
 // ---------- Minimap ----------
-const mm = $<HTMLCanvasElement>('minimap'), mg = mm.getContext('2d')!;
+const mm = $<HTMLCanvasElement>('minimap'), mg = mm.getContext('2d')!; const cityMap = cityMapCanvas();
 function drawMinimap() {
-  const W = mm.width, R = W / 2, sc = 1.1; mg.save(); mg.clearRect(0, 0, W, W);
+  const W = mm.width, R = W / 2, sc = document.body.classList.contains('bigmap') ? .32 : driving ? .6 : 1.1; mg.save(); mg.clearRect(0, 0, W, W);
   mg.beginPath(); mg.arc(R, R, R, 0, 7); mg.clip(); mg.fillStyle = '#c9c5bd'; mg.fillRect(0, 0, W, W);
   const th = camMode === 'orbit' ? orbitAng : yaw; mg.translate(R, R); mg.rotate(th); mg.scale(sc, sc); mg.translate(-P.x, -P.z);
-  for (const r of world.mapRects) { mg.fillStyle = r.c; mg.fillRect(r.x - r.w / 2, r.z - r.d / 2, r.w, r.d); }
+  mg.drawImage(cityMap, -550, -550);
+  for (const r of world.mapRects) { if (r.w * r.d > 4000) continue; mg.fillStyle = r.c; mg.fillRect(r.x - r.w / 2, r.z - r.d / 2, r.w, r.d); }
+  for (const v of vehicles) { mg.save(); mg.translate(v.x, v.z); mg.rotate(-v.h); mg.fillStyle = v.id === 'vw' ? '#111' : v.id === 'ford' ? '#fff' : '#888'; mg.strokeStyle = v.drivable ? '#ffcf1f' : '#333'; mg.lineWidth = 1; mg.fillRect(-1, -v.len / 2, 2, v.len); mg.strokeRect(-1, -v.len / 2, 2, v.len); mg.restore(); }
+  for (const c of custs.values()) { mg.fillStyle = '#ff3b30'; mg.beginPath(); mg.arc(c.x, c.z, 2.2, 0, 7); mg.fill(); }
   for (const t of targets) { mg.fillStyle = t.color; mg.beginPath(); mg.arc(t.x, t.z, t.mine ? 3.4 : 1.8, 0, 7); mg.fill(); if (t.mine) { mg.strokeStyle = '#111'; mg.lineWidth = .8; mg.stroke(); } }
   for (const p of peers.values()) { mg.fillStyle = p.meta?.color ?? '#3a86ff'; mg.beginPath(); mg.arc(p.av.group.position.x, p.av.group.position.z, 2.4, 0, 7); mg.fill(); mg.strokeStyle = '#fff'; mg.lineWidth = .8; mg.stroke(); }
   mg.restore();
@@ -419,6 +544,20 @@ let lastPosAt = 0, last = performance.now(), mmT = 0, posT = 0, tgtT = 0, lastSe
 function loop(now: number) {
   const dt = Math.min(.05, (now - last) / 1000), rdt = Math.min(1, (now - last) / 1000); last = now; const time = now / 1000;
   if (me) {
+    crashCd -= dt;
+    if (driving) {
+      const v = driving;
+      const gas = (keys.w || keys.arrowup || drv.g ? 1 : 0) - (keys.s || keys.arrowdown || drv.b ? 1 : 0);
+      const st = (keys.a || keys.arrowleft || drv.l ? 1 : 0) - (keys.d || keys.arrowright || drv.r ? 1 : 0);
+      const sp0 = Math.abs(v.v);
+      const peds = npcs.map(n => ({ x: n.av.group.position.x, z: n.av.group.position.z, hit: () => n.hop(v.x, v.z) }));
+      for (const n of npcs) { const g = n.av.group.position; if (sp0 > 3 && Math.hypot(g.x - v.x, g.z - v.z) < 5 + sp0 * .3) n.hop(v.x, v.z); }
+      const res = v.drive(dt, { gas, steer: st, hand: !!keys[' '] }, world, vehicles, peds);
+      if (res.ped) crash(sp0 * 3.6, true); else if (res.impact > 2.4) crash(res.impact, false);
+      P.set(v.x, 0, v.z); hero.group.rotation.y = v.h; heroSpeed = 0;
+      $('spd').textContent = String(Math.round(Math.abs(v.v) * 3.6));
+      if (now - vehT > 100) { vehT = now; sendVeh(v, me.id); }
+    } else {
     // hareket (kameraya göre)
     let ix = (keys.d || keys.arrowright ? 1 : 0) - (keys.a || keys.arrowleft ? 1 : 0) + joy.x;
     let iz = (keys.s || keys.arrowdown ? 1 : 0) - (keys.w || keys.arrowup ? 1 : 0) + joy.y;
@@ -438,10 +577,12 @@ function loop(now: number) {
       if (working) { working = null; toast('İş duraklatıldı — geri dönünce kaldığın yerden devam', 1800); persist(true); }
     } else heroSpeed = 0;
     if (camMode === 'first' && m <= .12) hero.group.rotation.y = yaw + Math.PI;
+    }
     // görev ilerlemesi
     if (working) {
       const t = TASK_BY_ID.get(working.id)!, pr = me.progress[t.id] ?? (me.progress[t.id] = { s: 0, t: 0 }), st = t.steps[pr.s];
-      if (Math.hypot(P.x - st.x, P.z - st.z) > 2.6) working = null;
+      if (Math.hypot(P.x - st.x, P.z - st.z) > (driving ? 7 : 2.6)) working = null;
+      else if (st.drive && !driving) { working = null; toast('🚐 Bu adım için araçla gel (VW ya da Ford)', 2500); }
       else {
         pr.t += rdt;
         if (pr.t >= st.dur) {
@@ -474,8 +615,9 @@ function loop(now: number) {
   }
   // kamera
   const head = new THREE.Vector3(P.x, 1.55, P.z);
+  const insideAny = me && !driving;
   const insideM = isInsideMarket(P.x, P.z);
-  world.marketUpper.visible = !(me && insideM);
+  world.marketUpper.visible = !(insideAny && insideM);
   if (!me) { intro += dt * .05; camPos.set(Math.sin(intro) * 46, 24, 12 + Math.cos(intro) * 46); if (camPos.z < 24) camPos.z = 24 + (24 - camPos.z) * .2; camera.position.lerp(camPos, .04); camera.lookAt(0, 4, 8); }
   else if (camMode === 'first') { hero.bodyVisible = false; hero.plateVisible = false; camera.position.set(P.x, 1.62, P.z); camera.lookAt(P.x + Math.sin(yaw + Math.PI) * Math.cos(pitch) * 10, 1.62 - Math.sin(pitch) * 10, P.z + Math.cos(yaw + Math.PI) * Math.cos(pitch) * 10); }
   else {
@@ -483,10 +625,14 @@ function loop(now: number) {
     let want: THREE.Vector3;
     if (camMode === 'orbit') { orbitAng += dt * .05; want = new THREE.Vector3(P.x + Math.sin(orbitAng) * 26, 30, P.z + Math.cos(orbitAng) * 26); }
     else {
-      const d = dist; want = new THREE.Vector3(P.x + Math.sin(yaw) * Math.cos(pitch) * d, 1.55 + Math.sin(pitch) * d, P.z + Math.cos(yaw) * Math.cos(pitch) * d);
+      if (driving) { head.set(driving.x, 2.1, driving.z); if (performance.now() - camDragAt > 1500) { let dd = driving.h + Math.PI - yaw; dd = Math.atan2(Math.sin(dd), Math.cos(dd)); yaw += dd * Math.min(1, dt * 2.5); } }
+      const d = driving ? (driving.id === 'ford' ? 11 : 9) : dist; want = new THREE.Vector3(P.x + Math.sin(yaw) * Math.cos(pitch) * d, 1.55 + Math.sin(pitch) * d, P.z + Math.cos(yaw) * Math.cos(pitch) * d);
       const dir = want.clone().sub(head), len = dir.length(); dir.normalize(); ray.set(head, dir); ray.far = len;
       const hit = ray.intersectObjects(world.blockers, false)[0]; if (hit) want = head.clone().addScaledVector(dir, Math.max(.6, hit.distance - .3));
       if (insideM) want.y = Math.min(want.y, 3.9);
+      // binaların içine girmesin (OSM binaları)
+      { const steps = Math.ceil(want.distanceTo(head) / .5); for (let i = 1; i <= steps; i++) { const q = head.clone().lerp(want, i / steps); if (world.polys.solidAt(q.x, q.y, q.z)) { want = head.clone().lerp(want, Math.max(0, (i - 1.5) / steps)); break; } } }
+      want.y = Math.max(.35, want.y);
     }
     camera.position.lerp(want, Math.min(1, dt * 10)); camLook.lerp(camMode === 'orbit' ? new THREE.Vector3(P.x, 0, P.z) : head, Math.min(1, dt * 14)); camera.lookAt(camLook);
   }
@@ -496,6 +642,21 @@ function loop(now: number) {
   world.update(dt, time, me ? actors : actors.slice(1));
   for (const n of npcs) n.update(dt);
   updatePeers(dt);
+  for (const v of vehicles) {
+    if (v === driving || !v.drivable) continue;
+    if (v.driver && performance.now() - v.remoteAt > DRV_TIMEOUT) { v.driver = null; plateFor(v, ''); }
+    const t = vehTarget.get(v.id); if (!t) continue;
+    const k = Math.min(1, dt * 8); if (Math.hypot(t.x - v.x, t.z - v.z) > 25) { v.x = t.x; v.z = t.z; v.h = t.h; } else { v.x += (t.x - v.x) * k; v.z += (t.z - v.z) * k; let d = t.h - v.h; d = Math.atan2(Math.sin(d), Math.cos(d)); v.h += d * k; }
+    v.sync();
+  }
+  for (const [id, p] of peers) p.av.group.visible = !vehicles.some(v => v.driver === id);
+  if (me && now - custT > 1000) { custT = now; syncCustomers(); }
+  for (const [k, c] of custs) {
+    c.t += dt;
+    if (c.leaving) { c.leaving -= dt; const g = c.av.group; g.position.z += dt * 2.2; c.av.animate(dt, 2.2, false); if (c.leaving <= 0) { c.av.dispose(); custs.delete(k); } continue; }
+    if (c.t > 4) { c.t = 0; c.av.showEmote(claimedByOther(c) ? '💬' : '😠'); }
+    const g = c.av.group; g.rotation.y = Math.atan2(P.x - g.position.x, P.z - g.position.z); c.av.animate(dt, 0, true);
+  }
   for (const m of markers.values()) { m.gem.position.y = 1.9 + Math.sin(time * 3 + m.g.position.x) * .12; m.gem.rotation.y += dt * 2; m.ring.scale.setScalar(1 + Math.sin(time * 4) * .07); const inM = isInsideMarket(m.g.position.x, m.g.position.z); m.label.visible = (m.beam.visible || !(inM && world.marketUpper.visible)) && Math.hypot(m.g.position.x - P.x, m.g.position.z - P.z) < (m.beam.visible ? 400 : 35); m.gem.visible = !(inM && world.marketUpper.visible && !m.beam.visible); }
   for (let i = floats.length - 1; i >= 0; i--) { const f = floats[i]; f.t += dt; f.s.position.y += dt * 1.1; f.s.material.opacity = 1 - f.t / 1.6; if (f.t > 1.6) { scene.remove(f.s); floats.splice(i, 1); } }
   if (me && now - mmT > 90) { mmT = now; drawMinimap(); }
@@ -506,6 +667,11 @@ function updatePrompt() {
   const el = $('prompt'), tx = $('promptText'), fill = $('promptFill');
   const key = 'E';
   if (helpJob) { el.classList.remove('hide'); tx.textContent = '💗 Yardım ediliyor…'; fill.style.width = Math.min(100, helpJob.t / 2 * 100) + '%'; return; }
+  const act = $('mobileAct');
+  if (me && driving) { const work = near && near.kind === 'task' && Math.abs(driving.v) < 1.5; $('dX').textContent = work ? 'İş' : 'İn'; if (!work) { el.classList.remove('hide'); tx.innerHTML = '🚐 ' + VEH_NAMES[driving.id] + (isTouch ? '' : ' · <kbd>E</kbd>/<kbd>F</kbd> in · Boşluk el freni'); fill.style.width = '0'; return; } }
+  if (me && !driving) { const nc = nearCust(); if (nc) { el.classList.remove('hide'); const cl = claimedByOther(nc); tx.innerHTML = cl ? esc(cl.n) + ' bu müşteriyle ilgileniyor' : '<kbd>' + key + '</kbd>🗣️ Müşteriyle konuş: ' + esc(nc.sc.title); fill.style.width = '0'; act.textContent = '💬'; return; }
+    const nv = nearVehicle(); if (nv && !near) { el.classList.remove('hide'); tx.innerHTML = vehBusy(nv) ? esc(nv.driverName) + ' bu aracı kullanıyor' : '<kbd>' + key + '</kbd>🚐 Bin: ' + VEH_NAMES[nv.id]; fill.style.width = '0'; act.textContent = 'Bin'; return; } }
+  act.textContent = 'E';
   if (!near || !me) { el.classList.add('hide'); return; }
   el.classList.remove('hide');
   if (near.kind === 'help') { tx.innerHTML = '<kbd>' + key + '</kbd>💗 ' + esc(near.label) + ' (+' + near.points + ')'; fill.style.width = '0'; return; }
@@ -539,4 +705,4 @@ async function checkVersion() {
 void checkVersion(); setInterval(checkVersion, 90000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) void checkVersion(); });
 requestAnimationFrame(loop);
-(window as unknown as { __pm: unknown }).__pm = { world, players, peers, get me() { return me; }, P };
+(window as unknown as { __pm: unknown }).__pm = { world, players, peers, get me() { return me; }, P, vehicles, get driving() { return driving; }, custs, enterVehicle, exitVehicle, talk, drv, renderer, get yaw() { return yaw; }, set yaw(v: number) { yaw = v; }, set pitch(v: number) { pitch = v; } };

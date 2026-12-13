@@ -1,4 +1,4 @@
-type Sfx = 'take' | 'done' | 'rank' | 'step' | 'emote' | 'error' | 'click' | 'door' | 'coin';
+type Sfx = 'crash' | 'take' | 'done' | 'rank' | 'step' | 'emote' | 'error' | 'click' | 'door' | 'coin';
 
 export class Audio {
   enabled = localStorage.getItem('pm3_sound') !== '0';
@@ -27,6 +27,7 @@ export class Audio {
     if (!this.enabled) return;
     if (!this.ensure()) return;
     switch (kind) {
+      case 'crash': this.tone(110, 0, .4, 'sawtooth', .55, -70); this.tone(70, .03, .5, 'square', .4, -30); this.tone(900, 0, .12, 'square', .2, -600); break;
       case 'take': this.tone(520, 0, .12, 'triangle'); this.tone(780, .08, .16, 'triangle'); break;
       case 'done': [523, 659, 784, 1047].forEach((f, i) => this.tone(f, i * .08, .22, 'triangle', .5)); break;
       case 'rank': [392, 523, 659, 784, 1047, 1319].forEach((f, i) => this.tone(f, i * .1, .35, 'square', .25)); break;

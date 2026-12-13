@@ -49,8 +49,10 @@
     <button data-act="cam">🎥 Kamera modu</button>
     <button data-act="sound" id="menuSound">🔊 Ses</button>
     <button data-act="map">🗺️ Mini harita</button>
+    <button data-act="bigmap">🧭 Büyük harita</button>
     <div class="emorow"><button data-emote="👋">👋</button><button data-emote="👍">👍</button><button data-emote="😄">😄</button><button data-emote="☕">☕</button><button data-emote="🙋">🙋</button></div>
     <button data-act="exit" class="danger">🚪 Çıkış</button>
+    <small class="credit">Harita verisi © OpenStreetMap katkıcıları</small>
   </div>
   <div id="sheetBackdrop"></div>
   <canvas id="minimap" width="200" height="200" aria-label="Mini harita"></canvas>
@@ -73,10 +75,14 @@
     <button data-emote="☕" title="Çay molası (4)">☕</button>
     <button data-emote="🙋" title="Yardım lazım (5)">🙋</button>
   </div>
-  <div id="hint">WASD/Oklar: yürü · Shift: koş · E/Boşluk/Tık: iş · Sürükle: kamera · V: kamera modu · Tab: panel · 1-5: emote · M: ses</div>
+  <div id="hint">WASD/Oklar: yürü · Shift: koş · E: iş / araca bin · Sürükle (çift tık: fare kilidi): kamerayı 360° ve aşağı-yukarı çevir · V: kamera · Tab: panel · Araçta: W/S gaz-fren, A/D direksiyon, Boşluk el freni, E/F in · <span class="credit">© OpenStreetMap katkıcıları</span></div>
   <div id="joystick"><b id="knob"></b></div>
   <button id="mobileSprint" aria-label="Koş">🏃</button>
   <button id="mobileAct" aria-label="Etkileşim">E</button>
+  <div id="driveUI"><button id="dL" aria-label="Sola">◀</button><button id="dR" aria-label="Sağa">▶</button><button id="dX">İn</button><button id="dB">FREN<br><small>geri</small></button><button id="dG">GAZ</button></div>
+  <div id="speedo"><b id="spd">0</b><small>km/s</small></div>
+  <div id="dlg" class="hide"><div id="dlgBody"></div></div>
+  <div id="crashFx"></div>
 </div>
 <div id="toasts" role="status" aria-live="polite"></div>
 <script type="module" src="./src/main.ts"></script>
