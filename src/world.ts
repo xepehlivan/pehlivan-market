@@ -392,17 +392,18 @@ export class World {
   /** Orhan Sokak: market önü dar sokak, yaya geçidi ve karşıdaki toprak otopark */
   private street() {
     this.box(60, .14, 1.35, '#bdb7ac', 0, .07, 10.85, { cast: false });
-    for (let i = 0; i < 7; i++) this.plane(3, .5, mat('#f6f6f2'), 0, .05, 11.4 + i * 1.12);
+    for (let i = 0; i < 9; i++) this.plane(3, .5, mat('#f6f6f2'), 0, .05, 11.4 + i * 1.12);
+    // marketin karşısındaki yol: iki araç yan yana geçebilsin diye güneye doğru genişletildi (z 18.75 → 21.3)
+    const ext = this.plane(64, 2.7, mat('#41464c'), 0, .031, 20.0); ext.renderOrder = 0;
+    const sw = this.plane(28.6, 1.6, mat('#c9c3b8'), 0, .045, 22.1); sw.receiveShadow = true;
+    const kerb = this.box(28.6, .14, .18, '#bdb7ac', 0, .07, 21.35, { cast: false }); void kerb;
     const dirt = canvasTex(128, 128, (g, w) => { g.fillStyle = '#9b8466'; g.fillRect(0, 0, w, w); for (let i = 0; i < 900; i++) { g.fillStyle = i % 3 ? '#8a7457' : '#ab9576'; g.fillRect(Math.random() * w, Math.random() * w, 2, 2); } }, 6, 4);
-    const lot = this.plane(28, 14.6, new THREE.MeshStandardMaterial({ map: dirt, roughness: 1, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -10 }), 0, .05, 25.9);
+    const lot = this.plane(28, 14.6, new THREE.MeshStandardMaterial({ map: dirt, roughness: 1, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -10 }), 0, .05, 30.2);
     lot.renderOrder = 1;
-    this.mapRects.push({ x: 0, z: 25.9, w: 28, d: 14.6, c: '#9b8466' });
-    const wallM = mat('#a7a9a8', { roughness: 1 });
-    this.box(28.6, 7, .4, wallM, 0, 3.5, 33.4, { solid: true, block: true });
-    this.box(.4, 9, 14.6, wallM, 14.2, 4.5, 26.1, { solid: true, block: true });
-    this.box(.4, 2.2, 14.6, mat('#d8cfc0'), -14.2, 1.1, 26.1, { solid: true });
-    this.tree(-11.5, 30.7, 1.2);
-    const sg = textSprite('🅿️ Otopark', '#1d4ed8', '#fff', .55); sg.position.set(-13, 3, 19.4); this.scene.add(sg);
+    this.mapRects.push({ x: 0, z: 30.2, w: 28, d: 14.6, c: '#9b8466' }); this.mapRects.push({ x: 0, z: 20.0, w: 64, d: 2.7, c: '#41464c' });
+    // otopark duvarları kaldırıldı (marketi görmeyi engelliyordu)
+    this.tree(-11.5, 35.6, 1.2);
+    const sg = textSprite('🅿️ Otopark', '#1d4ed8', '#fff', .55); sg.position.set(-13, 3.2, 23.4); this.scene.add(sg);
     const os = signPlane('ORHAN SK.', 3.2, .7, '#41464c', '#f4f1e6'); os.rotation.x = -Math.PI / 2; os.position.set(-9, .06, 14.5); this.scene.add(os);
     // elektrik direği ve teller (market sağ köşesi)
     this.box(.32, 9, .32, '#b9b5ad', 15.2, 4.5, 11, { solid: true });

@@ -2,7 +2,7 @@
 export type ObjKind = 'go' | 'work' | 'veh' | 'drive' | 'exit' | 'cust';
 export interface Obj { k: ObjKind; label: string; x?: number; z?: number; dur?: number; veh?: 'vw' | 'ford' | 'any'; sc?: string; r?: number }
 export interface Mission { n: number; title: string; call: string[]; objs: Obj[]; xp: number; money: number; limit?: number; drive?: boolean }
-const LOT = { x: 0, z: 24 };
+const LOT = { x: 0, z: 27.5 };
 export const STORY: Mission[] = [
   { n: 1, title: 'İlk Gün', xp: 80, money: 40, call: ['Hayırlı sabahlar evlat! Ben Hacı Pehlivan.', 'Bugün marketteki ilk günün. Önce rafları bir düzenle bakalım.'], objs: [
     { k: 'go', label: 'Markete gir', x: 0, z: 6 }, { k: 'work', label: 'Bakliyat rafını düzenle', x: -4, z: -3, dur: 4 }, { k: 'work', label: 'Atıştırmalık rafını doldur', x: 4, z: -1, dur: 4 }] },

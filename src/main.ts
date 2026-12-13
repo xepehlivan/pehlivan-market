@@ -159,10 +159,10 @@ function goalPoint(gx: number, gz: number): { x: number; z: number; door: boolea
 
 // ---------- Araçlar (Orhan Sk. karşısındaki toprak otopark, burnu markete dönük) ----------
 const vehicles: Vehicle[] = [];
-const vw = new Vehicle('vw', true, scene); vw.place(-7.8, 25.8, Math.PI);
-const tucson = new Vehicle('tucson', false, scene); tucson.place(-2.6, 26.0, Math.PI);
-const c3 = new Vehicle('c3', false, scene); c3.place(2.4, 26.2, Math.PI);
-const ford = new Vehicle('ford', true, scene); ford.place(8.1, 25.4, Math.PI);
+const vw = new Vehicle('vw', true, scene); vw.place(-7.8, 30.1, Math.PI);
+const tucson = new Vehicle('tucson', false, scene); tucson.place(-2.6, 30.3, Math.PI);
+const c3 = new Vehicle('c3', false, scene); c3.place(2.4, 30.5, Math.PI);
+const ford = new Vehicle('ford', true, scene); ford.place(8.1, 29.7, Math.PI);
 vehicles.push(vw, tucson, c3, ford);
 const vehById = (id: string) => vehicles.find(v => v.id === id);
 let driving: Vehicle | null = null, crashCd = 0, vehT = 0, custT = 0;
