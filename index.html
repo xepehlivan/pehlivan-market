@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover" />
+<meta name="theme-color" content="#14171c" />
+<meta name="description" content="Pehlivan Market — Osmangazi / Bursa. Three.js açık dünya, çok oyunculu market görev oyunu." />
+<title>Pehlivan Market — Osmangazi / Bursa · Açık Dünya</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%23c8202f'/><text x='32' y='44' font-size='34' text-anchor='middle' fill='white' font-family='Arial' font-weight='900'>P</text></svg>" />
+</head>
+<body>
+<canvas id="scene" aria-label="Pehlivan Market açık dünya 3B sahnesi"></canvas>
+
+<section id="login">
+  <div class="gate">
+    <span class="sign">PEHLİVAN MARKET</span>
+    <span class="addr">📍 Alemdar Mah. 1. Işıklı Sk. No:51, Osmangazi / Bursa</span>
+    <h1>Markete hoş geldin!</h1>
+    <p>Kullanıcı adını yaz, içeri gir. Marketi gez, hale ve toptancıya git, bankayı-kargoyu hallet, müşterilere yardım et, puan topla. Herkes aynı dünyada!</p>
+    <form id="loginForm" autocomplete="off">
+      <input id="nameInput" maxlength="24" placeholder="Örn. Emir" aria-label="Kullanıcı adı" />
+      <button type="submit">Markete gir</button>
+    </form>
+    <div class="err" id="loginErr"></div>
+    <div class="known" id="knownPlayers"></div>
+    <div class="note"><span id="connStatus">Bağlantı kontrol ediliyor…</span><button type="button" class="ghost sm" id="openSettings">⚙️ Sunucu / DB</button></div>
+  </div>
+</section>
+
+<div id="settingsModal" class="modal hide" role="dialog" aria-modal="true">
+  <div class="box">
+    <h2>Çok Oyunculu Sunucu (Supabase)</h2>
+    <p class="mut" id="settingsInfo">Build sırasında VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY verilmediyse buradan girebilirsin. Bilgiler sadece bu tarayıcıda saklanır.</p>
+    <label for="sbUrl">Supabase Project URL</label>
+    <input id="sbUrl" placeholder="https://xxxx.supabase.co" />
+    <label for="sbKey">Supabase anon (public) key</label>
+    <input id="sbKey" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..." />
+    <label for="sqlCode">SQL Editor'de 1 kez çalıştır (supabase/schema.sql)</label>
+    <textarea id="sqlCode" readonly></textarea>
+    <div class="acts">
+      <button type="button" class="ok" id="saveSettings">Kaydet &amp; Bağlan</button>
+      <button type="button" class="dark" id="copySql">SQL Kopyala</button>
+      <button type="button" class="ghost" id="clearSettings">Çevrimdışı moda dön</button>
+      <button type="button" class="ghost" id="closeSettings">Kapat</button>
+    </div>
+  </div>
+</div>
+
+<div id="hud" class="hide">
+  <div class="card me">
+    <div class="brandmini">PEHLİVAN <small>Osmangazi / Bursa</small></div>
+    <div class="who"><b id="pName"></b><span class="badge" id="pRank"></span></div>
+    <div class="pts"><b id="pPoints">0</b><span>puan</span></div>
+    <div class="rankbar"><i id="rankFill"></i></div>
+    <small id="rankNext" class="mut"></small>
+  </div>
+  <div class="topright">
+    <button id="btnOnline" class="pill" title="Çevrimiçi oyuncular">🟢 <span id="onlineCount">1</span> çevrimiçi</button>
+    <button id="btnPanel" title="Görevler (Tab)">📋</button>
+    <button id="btnCam" title="Kamera (V)">🎥</button>
+    <button id="btnSound" title="Ses (M)">🔊</button>
+    <button id="btnSettings" title="Sunucu ayarları">⚙️</button>
+    <button id="btnExit" title="Çıkış">🚪</button>
+  </div>
+  <canvas id="minimap" width="200" height="200" aria-label="Mini harita"></canvas>
+  <div id="targetInfo" class="hide"></div>
+  <aside id="panel">
+    <div class="tabs" id="tabs">
+      <button data-t="tasks" aria-pressed="true">Görevler</button>
+      <button data-t="board" aria-pressed="false">Sıralama</button>
+      <button data-t="players" aria-pressed="false">Oyuncular</button>
+      <button data-t="log" aria-pressed="false">Geçmiş</button>
+    </div>
+    <div class="pbody" id="panelBody"></div>
+  </aside>
+  <div id="prompt" class="hide"><div id="promptText"></div><div class="progress"><i id="promptFill"></i></div></div>
+  <div id="emotes">
+    <button data-emote="👋" title="Selam (1)">👋</button>
+    <button data-emote="👍" title="Tamam (2)">👍</button>
+    <button data-emote="😄" title="Gülümse (3)">😄</button>
+    <button data-emote="☕" title="Çay molası (4)">☕</button>
+    <button data-emote="🙋" title="Yardım lazım (5)">🙋</button>
+  </div>
+  <div id="hint">WASD/Oklar: yürü · Shift: koş · E/Boşluk/Tık: iş · Sürükle: kamera · V: kamera modu · Tab: panel · 1-5: emote · M: ses</div>
+  <div id="joystick"><b id="knob"></b></div>
+  <button id="mobileSprint" aria-label="Koş">🏃</button>
+  <button id="mobileAct" aria-label="Etkileşim">E</button>
+</div>
+<div id="toasts" role="status" aria-live="polite"></div>
+<script type="module" src="./src/main.ts"></script>
+</body>
+</html>

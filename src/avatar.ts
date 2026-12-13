@@ -1,0 +1,106 @@
+import * as THREE from 'three';
+import { mat } from './world';
+
+function plateTexture(name: string, rank: string, rankColor: string, you: boolean) {
+  const c = document.createElement('canvas'), g = c.getContext('2d')!;
+  g.font = '800 40px system-ui,sans-serif';
+  const nw = g.measureText(name).width; g.font = '800 26px system-ui,sans-serif'; const rw = g.measureText(rank).width;
+  const w = Math.ceil(Math.max(nw, rw + 40)) + 48, h = 104; c.width = w; c.height = h;
+  g.fillStyle = you ? 'rgba(200,32,47,.92)' : 'rgba(20,23,28,.82)'; g.beginPath(); g.roundRect(0, 0, w, 60, 18); g.fill();
+  g.fillStyle = '#fff'; g.font = '800 40px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(name, w / 2, 32);
+  g.fillStyle = rankColor; g.beginPath(); g.roundRect(w / 2 - rw / 2 - 16, 66, rw + 32, 34, 17); g.fill();
+  g.fillStyle = '#111'; g.font = '800 26px system-ui,sans-serif'; g.fillText(rank, w / 2, 84);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return { t, aspect: w / h };
+}
+function emojiTexture(e: string) {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d')!;
+  g.fillStyle = 'rgba(255,255,255,.95)'; g.beginPath(); g.arc(64, 60, 54, 0, 7); g.fill(); g.beginPath(); g.moveTo(50, 108); g.lineTo(64, 126); g.lineTo(78, 108); g.fill();
+  g.font = '64px system-ui,"Apple Color Emoji","Segoe UI Emoji",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(e, 64, 64);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+
+const geo = {
+  body: new THREE.CapsuleGeometry(.26, .5, 6, 14), head: new THREE.SphereGeometry(.21, 20, 16), leg: new THREE.CapsuleGeometry(.085, .42, 4, 8),
+  arm: new THREE.CapsuleGeometry(.065, .4, 4, 8), cap: new THREE.CylinderGeometry(.215, .22, .12, 18), brim: new THREE.BoxGeometry(.3, .03, .18),
+  apron: new THREE.BoxGeometry(.36, .5, .05), eye: new THREE.SphereGeometry(.028, 8, 6), shadow: new THREE.CircleGeometry(.38, 20), basket: new THREE.BoxGeometry(.32, .18, .22),
+};
+
+export interface AvatarOpts { shirt: string; cap?: string; apron?: boolean; skin?: string; name?: string; rank?: string; rankColor?: string; you?: boolean; basket?: boolean }
+export class Avatar {
+  group = new THREE.Group();
+  private root = new THREE.Group();
+  private legL: THREE.Group; private legR: THREE.Group; private armL: THREE.Group; private armR: THREE.Group;
+  private plate: THREE.Sprite | null = null; private emote: THREE.Sprite | null = null; private emoteT = 0;
+  private phase = Math.random() * 6;
+  private plateKey = '';
+  constructor(o: AvatarOpts) {
+    const skin = mat(o.skin ?? '#e9b48f'), shirt = mat(o.shirt), pants = mat('#2b2f36');
+    const mk = (g: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number, parent: THREE.Object3D = this.root) => { const me = new THREE.Mesh(g, m); me.position.set(x, y, z); me.castShadow = true; parent.add(me); return me; };
+    const limb = (x: number, y: number) => { const g = new THREE.Group(); g.position.set(x, y, 0); this.root.add(g); return g; };
+    this.legL = limb(-.11, .62); this.legR = limb(.11, .62); mk(geo.leg, pants, 0, -.3, 0, this.legL); mk(geo.leg, pants, 0, -.3, 0, this.legR);
+    mk(geo.body, shirt, 0, 1.0, 0);
+    if (o.apron !== false) mk(geo.apron, mat('#c8202f'), 0, .92, .22);
+    this.armL = limb(-.34, 1.28); this.armR = limb(.34, 1.28); mk(geo.arm, shirt, 0, -.26, 0, this.armL); mk(geo.arm, shirt, 0, -.26, 0, this.armR);
+    mk(geo.head, skin, 0, 1.58, 0);
+    mk(geo.eye, mat('#1b1b1b'), -.075, 1.6, .19); mk(geo.eye, mat('#1b1b1b'), .075, 1.6, .19);
+    mk(geo.cap, mat(o.cap ?? o.shirt), 0, 1.74, 0); mk(geo.brim, mat(o.cap ?? o.shirt), 0, 1.71, .2);
+    if (o.basket) mk(geo.basket, mat('#c8202f'), 0, -.48, .1, this.armR);
+    const sh = new THREE.Mesh(geo.shadow, new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: .22, depthWrite: false }));
+    sh.rotation.x = -Math.PI / 2; sh.position.y = .03; this.group.add(sh);
+    this.group.add(this.root);
+    if (o.name) this.setPlate(o.name, o.rank ?? '', o.rankColor ?? '#9aa5b1', !!o.you);
+  }
+  setPlate(name: string, rank: string, color: string, you = false) {
+    const key = name + rank + color + you; if (key === this.plateKey) return; this.plateKey = key;
+    if (this.plate) { this.group.remove(this.plate); this.plate.material.map?.dispose(); this.plate.material.dispose(); }
+    const { t, aspect } = plateTexture(name, rank, color, you);
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }));
+    s.scale.set(.62 * aspect, .62, 1); s.position.y = 2.35; s.renderOrder = 20; this.plate = s; this.group.add(s);
+  }
+  set plateVisible(v: boolean) { if (this.plate) this.plate.visible = v; }
+  set bodyVisible(v: boolean) { this.root.visible = v; }
+  showEmote(e: string) {
+    if (this.emote) { this.group.remove(this.emote); this.emote.material.map?.dispose(); this.emote.material.dispose(); }
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: emojiTexture(e), depthTest: false, transparent: true }));
+    s.scale.set(.7, .7, 1); s.position.y = 3.0; s.renderOrder = 21; this.emote = s; this.emoteT = 4; this.group.add(s);
+  }
+  animate(dt: number, speed: number, working: boolean) {
+    const k = Math.min(1, dt * 10);
+    if (working) {
+      this.phase += dt * 12; const s = Math.sin(this.phase);
+      this.armL.rotation.x += (-1.2 + s * .35 - this.armL.rotation.x) * k; this.armR.rotation.x += (-1.2 - s * .35 - this.armR.rotation.x) * k;
+      this.legL.rotation.x *= .8; this.legR.rotation.x *= .8; this.root.position.y = Math.abs(s) * .02;
+    } else if (speed > .2) {
+      this.phase += dt * (4 + speed * 1.6); const s = Math.sin(this.phase), a = Math.min(1, speed / 4) * .75;
+      this.legL.rotation.x = s * a; this.legR.rotation.x = -s * a; this.armL.rotation.x = -s * a * .9; this.armR.rotation.x = s * a * .9;
+      this.root.position.y = Math.abs(Math.cos(this.phase)) * .05 * Math.min(1, speed / 4);
+    } else {
+      this.legL.rotation.x *= .8; this.legR.rotation.x *= .8; this.armL.rotation.x *= .8; this.armR.rotation.x *= .8;
+      this.phase += dt * 2; this.root.position.y = Math.sin(this.phase) * .008;
+    }
+    if (this.emote) {
+      this.emoteT -= dt; this.emote.position.y = 3.0 + Math.sin(this.emoteT * 4) * .05;
+      this.emote.material.opacity = Math.min(1, this.emoteT);
+      if (this.emoteT <= 0) { this.group.remove(this.emote); this.emote.material.map?.dispose(); this.emote.material.dispose(); this.emote = null; }
+    }
+  }
+  dispose() { this.group.parent?.remove(this.group); }
+}
+
+// Ortam NPC'leri: yayalar ve müşteriler sabit rotalarda dolaşır
+export class Npc {
+  av: Avatar; private i = 0; private wait = 0;
+  constructor(public path: [number, number][], opts: AvatarOpts, public speed = 1.4, scene: THREE.Scene) {
+    this.av = new Avatar(opts); this.i = Math.floor(Math.random() * path.length);
+    const p = path[this.i]; this.av.group.position.set(p[0], 0, p[1]); scene.add(this.av.group);
+  }
+  update(dt: number) {
+    const g = this.av.group;
+    if (this.wait > 0) { this.wait -= dt; this.av.animate(dt, 0, false); return; }
+    const t = this.path[(this.i + 1) % this.path.length], dx = t[0] - g.position.x, dz = t[1] - g.position.z, d = Math.hypot(dx, dz);
+    if (d < .2) { this.i = (this.i + 1) % this.path.length; if (Math.random() < .35) this.wait = 1 + Math.random() * 3; return; }
+    const st = Math.min(d, this.speed * dt); g.position.x += dx / d * st; g.position.z += dz / d * st;
+    let r = Math.atan2(dx, dz) - g.rotation.y; r = Math.atan2(Math.sin(r), Math.cos(r)); g.rotation.y += r * Math.min(1, dt * 6);
+    this.av.animate(dt, this.speed, false);
+  }
+}
