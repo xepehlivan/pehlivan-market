@@ -8,6 +8,7 @@ import { Vehicle, VEH_NAMES, type VehKind } from './vehicles';
 import { missionFor, BADGES, type Mission, type Obj } from './missions';
 import { route, streetName, trafficRoads } from './route';
 import { Life } from './life';
+import { CatQuest, VET } from './cat';
 import { NIGHT, updateTrafficLights } from './city';
 import { custOf, activeSlots, scoreToPoints, SCENARIOS, type Scenario } from './customers';
 import { cityMapCanvas } from './city';
@@ -139,7 +140,8 @@ function nearDoor(r = 1.7): { d: Door; dist: number } | null {
   return best;
 }
 function passDoor(d: Door) {
-  if (fading || !me || driving) return; fading = true; working = null; doorCd = 1.2;
+  if (fading || !me || driving) return;
+  if (zone === 'out' && catQ.blocking) { catQ.blockMsg(); doorCd = 1.5; return; } fading = true; working = null; doorCd = 1.2;
   const to = zone === 'out' ? d.toIn : d.toOut; const nz: Zone = zone === 'out' ? 'in' : 'out';
   const f = $('fade'); f.classList.remove('out'); f.classList.add('on'); audio.play('door');
   setTimeout(() => {
@@ -471,7 +473,8 @@ function updateMission(dt: number) {
   }
 }
 function completeMission() {
-  if (!ms || !me) return; const m = ms.m, el = (performance.now() - ms.t0) / 1000;
+  if (!ms || !me) return;
+  if (catQ.blocking) { if (!catQ.popup) catQ.blockMsg(); ms.oi = Math.max(0, ms.m.objs.length - 1); ms.prog = 0; return; } const m = ms.m, el = (performance.now() - ms.t0) / 1000;
   const s2 = ms.crashes === 0, par = m.limit ? m.limit * .75 : m.objs.reduce((a, o) => a + (o.dur ?? 3), 0) + 90 + (m.drive ? 200 : 0);
   const s3 = ms.cust >= 0 ? ms.cust >= .75 : el <= par, stars = 1 + (s2 ? 1 : 0) + (s3 ? 1 : 0);
   const xp = m.xp + (stars - 1) * 25, cash = m.money + (stars === 3 ? 20 : 0);
@@ -496,12 +499,12 @@ function failMission(why: string) {
 }
 // ---- hedef rehberi: ok, ışık sütunu, GPS rotası ----
 function updateGuide(now: number, time: number) {
-  const tg = objTarget(); const ti = $('targetInfo');
-  if (!tg || !ms) { arrow.visible = false; objMark.visible = false; routePts = []; ti.classList.add('hide'); return; }
+  const ct = catQ.target(); const tg = ct ?? objTarget(); const ti = $('targetInfo');
+  if (!tg || (!ms && !ct)) { arrow.visible = false; objMark.visible = false; routePts = []; ti.classList.add('hide'); return; }
   const gp = driving ? { x: tg.x, z: tg.z, door: false } : goalPoint(tg.x, tg.z); const gd = Math.hypot(gp.x - P.x, gp.z - P.z);
   objMark.visible = true; objMark.position.set(gp.x, 0, gp.z); objRing.scale.setScalar(1 + Math.sin(time * 4) * .08);
   arrow.visible = gd > 2.5 && camMode !== 'first'; arrow.position.set(P.x, .15, P.z); arrow.rotation.y = Math.atan2(gp.x - P.x, gp.z - P.z);
-  const txt = (gp.door ? '🚪 Önce kapıdan geç · ' : '🎯 ') + objOf()!.label + ' · ' + Math.round(gd) + ' m'; ti.classList.remove('hide'); if (ti.textContent !== txt) ti.textContent = txt;
+  const txt = (gp.door ? '🚪 Önce kapıdan geç · ' : '🎯 ') + (ct ? ct.label : objOf()?.label ?? '') + ' · ' + Math.round(gd) + ' m'; ti.classList.remove('hide'); if (ti.textContent !== txt) ti.textContent = txt;
   const key = gp.x.toFixed(0) + ',' + gp.z.toFixed(0);
   if (key !== routeKey || now - routeAt > 2000) { routeKey = key; routeAt = now; routePts = zone === 'out' && gd > 25 ? route(P.x, P.z, gp.x, gp.z) : [{ x: P.x, z: P.z }, gp]; }
   if (now - uiT2 > 250) { uiT2 = now; renderObj(); }
@@ -552,6 +555,11 @@ function updateTraffic(dt: number) {
   }
 }
 const life = new Life(world, scene, vehicles, news, k => audio.play(k as 'horn'), isTouch);
+const catQ = new CatQuest({
+  life, scene, P, heroYaw: () => hero.group.rotation.y, driving: () => driving, zone: () => zone, me: () => me, money, setMoney: v => { if (me) { me.taskCounts.money = v; renderHud(); } },
+  addXp: (d, w, id) => addXp(d, w, id), toast: (t, ms, big) => toast(t, ms, big), sfx: k => audio.play(k as 'crash'), confetti: n => confetti(n),
+  missionAccident: () => { if (ms) ms.crashes++; }, persist: () => persist(true), refresh: () => { routeKey = ''; renderObj(); renderPanelSoon(); }, routeReset: () => { routeKey = ''; },
+});
 const headL = new THREE.SpotLight('#fff3c4', 0, 45, .55, .5, 1.2); scene.add(headL, headL.target);
 let clockOverride: number | null = null, dayT = 0, salaryAt = performance.now();
 function updateWorldExtras(dt: number, time: number, now: number) {
@@ -570,8 +578,10 @@ addEventListener('keydown', e => { if (!me || e.repeat) return; const t = e.targ
 $('dH').addEventListener('pointerdown', e => { e.preventDefault(); horn(); });
 $('dRadio').addEventListener('pointerdown', e => { e.preventDefault(); radioNext(); });
 function interact() {
-  if (!me || talking || fading || callOpen || tutOpen) return;
+  if (!me || talking || fading || callOpen || tutOpen || catQ.popup) return;
+  if (catQ.interact()) return;
   if (driving) { if (Math.abs(driving.v) < 3) exitVehicle(); else toast('Önce yavaşla 🚦', 1400); return; }
+  { const cp = catQ.prompt(); if (cp && !driving) { $('prompt').classList.remove('hide'); $('promptText').innerHTML = cp; $('promptFill').style.width = '0'; $('mobileAct').textContent = '🐱'; return; } }
   const nc = nearCust(); if (nc) { talk(nc); return; }
   const nd = nearDoor(1.5); if (nd) { passDoor(nd.d); return; }
   if (kid && !kid.follow && Math.hypot(P.x - kid.av.group.position.x, P.z - kid.av.group.position.z) < 2.6) { kid.follow = true; kid.av.showEmote('😢'); toast('🧒 "Annemi kaybettim!" — Çocuğu marketin kapısına götür, annesi orada bekliyor.', 4500, true); return; }
@@ -598,7 +608,9 @@ function renderHud() {
   hero.setPlate(me.name, 'Sv.' + r.level + ' ' + r.rank.name, r.rank.color, true);
 }
 function renderObj() {
-  const box = $('objBox'); const o = objOf();
+  const box = $('objBox'); const o = objOf(); const ct = catQ.target();
+  if (ct) { box.classList.remove('hide'); $('objTitle').textContent = '🐱 ' + catQ.title(); $('objText').textContent = 'Hedef: ' + ct.label; $('objTimer').textContent = ms && ms.m.limit ? '⏱ Görev süresi: ' + fmt(Math.max(0, ms.m.limit - (performance.now() - ms.t0) / 1000)) : ''; return; }
+  if (catQ.phase === 'treat' || catQ.phase === 'choice') { box.classList.remove('hide'); $('objTitle').textContent = '🐱 KEDİ KAZASI'; $('objText').textContent = 'Hedef: Tedavinin bitmesini bekle'; $('objTimer').textContent = ''; return; }
   if (!ms || !o) { box.classList.add('hide'); return; }
   box.classList.remove('hide'); $('objTitle').textContent = 'GÖREV ' + ms.m.n + ' · ' + ms.m.title.toLocaleUpperCase('tr-TR');
   $('objText').textContent = 'Hedef: ' + o.label;
@@ -606,7 +618,7 @@ function renderObj() {
 }
 let panelT = 0; function renderPanelSoon() { if (!panelT) panelT = window.setTimeout(() => { panelT = 0; renderPanel(); }, 250); }
 function renderAll() { renderHud(); renderPanel(); }
-const LOGN: Record<string, string> = { 'crash-ped': '😵 Yayaya çarpma', crash: '💥 Kaza', tut: '📝 Kaza tutanağı', police: '🚓 Polis cezası', kid: '🧒 Kayıp çocuk', daily: '🏅 Günlük görev', salary: '💵 Maaş' };
+const LOGN: Record<string, string> = { 'crash-ped': '😵 Yayaya çarpma', crash: '💥 Kaza', tut: '📝 Kaza tutanağı', police: '🚓 Polis cezası', kid: '🧒 Kayıp çocuk', daily: '🏅 Günlük görev', salary: '💵 Maaş', cat: '🐱 Kediye çarpma', cathome: '😻 Kedi sokağına bırakıldı' };
 function logName(id: string) {
   if (LOGN[id]) return LOGN[id];
   if (id.startsWith('m:')) { const n = +id.slice(2); return '🎬 Görev ' + n + ' · ' + missionFor(n).title; }
@@ -764,6 +776,7 @@ function loop(now: number) {
       const st = (keys.a || keys.arrowleft || drv.l ? 1 : 0) - (keys.d || keys.arrowright || drv.r ? 1 : 0);
       const sp0 = Math.abs(v.v);
       const peds = [...npcs.filter(n => !n.down).map(n => ({ x: n.av.group.position.x, z: n.av.group.position.z, hit: () => n.fall() })), ...life.near(v.x, v.z, 9)];
+      catQ.checkHit(v);
       for (const n of npcs) { const g = n.av.group.position; if (!n.down && sp0 > 3 && Math.hypot(g.x - v.x, g.z - v.z) < 5 + sp0 * .3) n.hop(v.x, v.z); }
       const frozen = tutOpen || callOpen || (police && police.phase === 'talk');
       const res = v.drive(dt, frozen ? { gas: 0, steer: 0, hand: true } : { gas, steer: st, hand: !!keys[' '] }, world, vehicles, peds);
@@ -861,6 +874,7 @@ function loop(now: number) {
     const g = c.av.group; g.rotation.y = Math.atan2(P.x - g.position.x, P.z - g.position.z); c.av.animate(dt, 0, true);
   }
   updateWorldExtras(dt, time, now);
+  catQ.update(dt); if (me) catQ.settleDebt();
   life.update(dt, time, { px: P.x, pz: P.z, driving, outside: !me || zone === 'out', foot: heroSpeed });
 
   for (let i = floats.length - 1; i >= 0; i--) { const f = floats[i]; f.t += dt; f.s.position.y += dt * 1.1; f.s.material.opacity = 1 - f.t / 1.6; if (f.t > 1.6) { scene.remove(f.s); floats.splice(i, 1); } }
@@ -903,4 +917,4 @@ async function checkVersion() {
 void checkVersion(); setInterval(checkVersion, 90000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) void checkVersion(); });
 requestAnimationFrame(loop);
-(window as unknown as { __pm: unknown }).__pm = { life,  get ms() { return ms; }, startMission, missionFor, callBoss, crash, callPolice, npcs, get police() { return police; }, get tutOpen() { return tutOpen; }, setClock: (c: number | null) => { clockOverride = c; dayT = 0; }, resetCd: () => { crashCd = 0; }, addXp, spawnKid, get kid() { return kid; }, traffic, scene, get zone() { return zone; }, get fading() { return fading; }, passDoor, DOORS, nearDoor, world, players, peers, get me() { return me; }, P, vehicles, get driving() { return driving; }, custs, enterVehicle, exitVehicle, talk, drv, renderer, get yaw() { return yaw; }, set yaw(v: number) { yaw = v; }, set pitch(v: number) { pitch = v; } };
+(window as unknown as { __pm: unknown }).__pm = { catQ, VET,  life,  get ms() { return ms; }, startMission, missionFor, callBoss, crash, callPolice, npcs, get police() { return police; }, get tutOpen() { return tutOpen; }, setClock: (c: number | null) => { clockOverride = c; dayT = 0; }, resetCd: () => { crashCd = 0; }, addXp, spawnKid, get kid() { return kid; }, traffic, scene, get zone() { return zone; }, get fading() { return fading; }, passDoor, DOORS, nearDoor, world, players, peers, get me() { return me; }, P, vehicles, get driving() { return driving; }, custs, enterVehicle, exitVehicle, talk, drv, renderer, get yaw() { return yaw; }, set yaw(v: number) { yaw = v; }, set pitch(v: number) { pitch = v; } };

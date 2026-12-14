@@ -404,6 +404,17 @@ export class World {
     // otopark duvarları kaldırıldı (marketi görmeyi engelliyordu)
     this.tree(-11.5, 35.6, 1.2);
     const sg = textSprite('🅿️ Otopark', '#1d4ed8', '#fff', .55); sg.position.set(-13, 3.2, 23.4); this.scene.add(sg);
+    // Veteriner Kliniği (Kükürtlü Caddesi'ndeki dükkân, ~400 m) — OSM'deki gerçek veteriner harita dışında kaldığı için
+    {
+      const vx = 198.1, vz = 341.9, nx = -.93, nz = -.38, ry = Math.atan2(nx, nz);
+      const put = (w: number, h: number, d: number, m: THREE.Material | string, ox: number, y: number, oz: number) => { const b = this.box(w, h, d, m, vx + nx * oz + nz * ox, y, vz + nz * oz - nx * ox); b.rotation.y = ry; return b; };
+      put(4.6, 2.6, .14, '#f0fdfa', 0, 1.3, .08);
+      put(1.2, 2.1, .1, mat('#5eead4', { roughness: .2 }), 0, 1.05, .17);
+      for (const sx of [-1.6, 1.6]) put(1.0, 1.1, .1, mat('#99f6e4', { roughness: .2 }), sx, 1.45, .17);
+      const sign = signPlane('🐾 VETERİNER KLİNİĞİ', 4.4, .8, '#0f766e', '#ffffff'); sign.position.set(vx + nx * .22, 3.0, vz + nz * .22); sign.rotation.y = ry; this.scene.add(sign);
+      const paw = textSprite('🐾 Veteriner', '#0f766e', '#fff', .6); paw.position.set(vx + nx * 1.5, 4.2, vz + nz * 1.5); this.scene.add(paw);
+      this.mapRects.push({ x: vx, z: vz, w: 5, d: 3, c: '#0f766e' });
+    }
     const os = signPlane('ORHAN SK.', 3.2, .7, '#41464c', '#f4f1e6'); os.rotation.x = -Math.PI / 2; os.position.set(-9, .06, 14.5); this.scene.add(os);
     // elektrik direği ve teller (market sağ köşesi)
     this.box(.32, 9, .32, '#b9b5ad', 15.2, 4.5, 11, { solid: true });

@@ -65,13 +65,13 @@ function bubbleTex(text: string) {
 interface Bub { s: THREE.Sprite; who: { x: number; z: number; s?: number } | null; t: number }
 interface Mover { v: Vehicle; pts: [number, number][]; i: number; sp: number; stops: number[]; stopT: number; honk: number; lane: number; kind: string; delay: number; done: boolean; seg0: number; dist: number; busStop?: number; sp0?: number; sd?: Set<number> }
 interface Pigeon { hx: number; hz: number; x: number; y: number; z: number; vx: number; vz: number; st: number; t: number; ph: number }
-interface Cat { g: THREE.Group; x: number; z: number; hx: number; hz: number; tx: number; tz: number; wait: number; flee: number; tail: THREE.Object3D }
+export interface Cat { g: THREE.Group; hurt: boolean; brave: boolean; carry: boolean; limp: number; fx: THREE.Group | null; x: number; z: number; hx: number; hz: number; tx: number; tz: number; wait: number; flee: number; tail: THREE.Object3D }
 export interface LifeCtx { px: number; pz: number; driving: Vehicle | null; outside: boolean; foot: number }
 
 export class Life {
   peds: Ped[] = []; movers: Mover[] = []; target = 100; stats = { upd: 0, n: 0, max: 0 };
   group = new THREE.Group(); private parts: Record<string, THREE.InstancedMesh> = {};
-  private bubs: Bub[] = []; private sets = new Set<string>(); private pigeons: Pigeon[] = []; private cats: Cat[] = []; private evT = 25; private busT = 12; private fillBoost = 3;
+  private bubs: Bub[] = []; private sets = new Set<string>(); private pigeons: Pigeon[] = []; cats: Cat[] = []; private evT = 25; private busT = 12; private fillBoost = 3;
   private ball: THREE.Mesh; private ballT = 0; private ballP = { x: 0, z: 0, tx: 0, tz: 0, sx: 0, sz: 0 }; private pigM!: THREE.InstancedMesh; private wingM!: THREE.InstancedMesh;
   private benches: { x: number; z: number; yaw: number }[] = []; private stops: { x: number; z: number; ri: number }[] = []; private vpool = new Map<string, Vehicle[]>();
   private sweepers = 0; private px = 0; private pz = 0; private tm = 0;
@@ -130,11 +130,11 @@ export class Life {
     this.pigM.frustumCulled = this.wingM.frustumCulled = false; this.pigM.count = this.wingM.count = this.pigeons.length; this.scene.add(this.pigM, this.wingM);
   }
   private buildCats() {
-    for (const [x, z] of [[-18, 20], [120, 24], [160, 40]] as [number, number][]) {
+    for (const [x, z] of [[-18, 20], [120, 24], [160, 40], [22, 19], [-45, 19], [40, 24], [-80, 23]] as [number, number][]) {
       const s = sidewalkSpot(x, z, 1, 1.2); if (!s) continue; const g = new THREE.Group(); const c = pick(['#d0883a', '#555', '#e5e7eb']); const mm = new THREE.MeshStandardMaterial({ color: c });
       const add = (w: number, h: number, d: number, px: number, py: number, pz: number) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mm); m.position.set(px, py, pz); g.add(m); return m; };
       add(.2, .2, .45, 0, .22, 0); add(.17, .16, .16, 0, .34, .26); add(.04, .07, .04, -.06, .45, .26); add(.04, .07, .04, .06, .45, .26); const tail = add(.05, .05, .35, 0, .3, -.35); tail.rotation.x = .5;
-      g.position.set(s.x, 0, s.z); this.scene.add(g); this.cats.push({ g, x: s.x, z: s.z, hx: s.x, hz: s.z, tx: s.x, tz: s.z, wait: R(1, 4), flee: 0, tail });
+      g.position.set(s.x, 0, s.z); this.scene.add(g); this.cats.push({ hurt: false, brave: Math.random() < .35, carry: false, limp: 0, fx: null, g, x: s.x, z: s.z, hx: s.x, hz: s.z, tx: s.x, tz: s.z, wait: R(1, 4), flee: 0, tail });
     }
   }
   // ---------- yaya oluşturma ----------
@@ -242,6 +242,20 @@ export class Life {
   say(who: { x: number; z: number; s?: number }, text: string, dur = 2.8) {
     let b = this.bubs.find(q => q.t <= 0); if (!b) return; if (this.bubs.some(q => q.t > 0 && q.who === who)) return; const o = bubbleTex(text); const m = b.s.material as THREE.SpriteMaterial; m.map = o.t; m.needsUpdate = true; b.s.scale.set(.5 * o.a * 1.6, .5 * 1.6, 1); b.who = who; b.t = dur; b.s.visible = true;
   }
+  /** araç kedilere çarptı mı? (yaralı olmayan, taşınmayan) */
+  catsNear(x: number, z: number, r: number) { return this.cats.filter(c => !c.hurt && !c.carry && Math.abs(c.x - x) < r && Math.abs(c.z - z) < r); }
+  hurtCat(c: Cat) {
+    c.hurt = true; c.flee = 0; this.say(c, 'Miyav!', 2.5);
+    const fx = new THREE.Group();
+    const band = new THREE.Mesh(new THREE.BoxGeometry(.26, .07, .2), new THREE.MeshStandardMaterial({ color: '#fff7e6' })); band.position.set(0, .47, .26); band.rotation.z = .3; fx.add(band);
+    const cross = new THREE.Mesh(new THREE.BoxGeometry(.12, .075, .04), new THREE.MeshStandardMaterial({ color: '#f9a8d4' })); cross.position.set(0, .475, .36); cross.rotation.z = .3; fx.add(cross);
+    for (let i = 0; i < 3; i++) { const st = new THREE.Mesh(new THREE.OctahedronGeometry(.07), new THREE.MeshStandardMaterial({ color: '#fde047', emissive: '#facc15', emissiveIntensity: .6 })); const a = i / 3 * 6.28; st.position.set(Math.cos(a) * .3, .72, .1 + Math.sin(a) * .3); fx.add(st); }
+    c.g.add(fx); c.fx = fx; c.g.rotation.z = 0;
+  }
+  healCat(c: Cat) { c.hurt = false; if (c.fx) { c.g.remove(c.fx); c.fx = null; } c.g.rotation.z = 0; this.say(c, 'Miyav! 💖', 3); }
+  placeCat(c: Cat, x: number, z: number) { c.x = x; c.z = z; c.g.position.set(x, 0, z); c.g.visible = true; }
+  /** test: kediyi oyuncunun önüne koy */
+  catAhead(x: number, z: number, h: number, d = 9) { const c = this.cats[0]; this.placeCat(c, x + Math.sin(h) * d, z + Math.cos(h) * d); c.brave = true; c.flee = 0; c.wait = 30; return c; }
   hit(p: Ped) { if (p.fall > 0) return; p.fall = 2.6; p.hop = 0; this.say(p, 'Ayy!', 1.4); }
   /** araç çevresindeki yayalar (çarpma testi için) */
   near(x: number, z: number, r: number) { const out: { x: number; z: number; hit: () => void }[] = []; for (const p of this.peds) if (p.fall <= 0 && Math.abs(p.x - x) < r && Math.abs(p.z - z) < r) out.push({ x: p.x, z: p.z, hit: () => this.hit(p) }); return out; }
@@ -318,8 +332,10 @@ export class Life {
     for (let i = 0; i < this.pigeons.length; i++) { const g = this.pigeons[i]; const fl = g.st !== 0; _p.set(g.x, g.y + .13 + (fl ? 0 : Math.max(0, Math.sin(g.ph)) * .03), g.z); _q.setFromAxisAngle(Y, g.st === 2 ? Math.atan2(g.hx - g.x, g.hz - g.z) : Math.atan2(g.vx || .001, g.vz || .001)); _s.set(1, 1, 1); _m.compose(_p, _q, _s); this.pigM.setMatrixAt(i, _m); _s.set(1, fl ? .2 + Math.abs(Math.sin(g.ph)) * 1.5 : 1, 1); _p.y += .05; _m.compose(_p, _q, _s); this.wingM.setMatrixAt(i, fl ? _m : _zero); }
     this.pigM.instanceMatrix.needsUpdate = this.wingM.instanceMatrix.needsUpdate = true;
     for (const c of this.cats) {
+      if (c.carry) { c.g.visible = false; continue; }
+      if (c.hurt) { c.g.visible = true; c.limp += dt; c.g.rotation.z = Math.sin(c.limp * 3) * .06; if (c.fx) c.fx.rotation.y += dt * 2.5; continue; }
       const d = Math.hypot(c.x - ctx.px, c.z - ctx.pz); if (d > 260) { c.g.visible = false; continue; } c.g.visible = true;
-      if (((v && vsp > 3 && d < 7) || (!v && ctx.foot > 4 && d < 4)) && c.flee <= 0) c.flee = 2.5;
+      if (((v && vsp > 3 && d < 7) || (!v && ctx.foot > 4 && d < 4)) && c.flee <= 0 && (c.brave ? Math.random() < .3 : true)) c.flee = 2.5;
       let sp = 0;
       if (c.flee > 0) { c.flee -= dt; const dx = c.x - ctx.px, dz = c.z - ctx.pz, l = Math.hypot(dx, dz) || 1; c.tx = c.x + dx / l * 4; c.tz = c.z + dz / l * 4; sp = 4.5; }
       else if (c.wait > 0) { c.wait -= dt; if (c.wait <= 0) { c.tx = c.hx + R(-5, 5); c.tz = c.hz + R(-5, 5); } if (d < 3.5 && Math.random() < dt * .3) this.say(c, 'Miyav!', 2); }
