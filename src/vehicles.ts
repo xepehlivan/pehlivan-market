@@ -9,7 +9,7 @@ function tex(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) 
   const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d')!);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
-const glass = () => mat('#1e2a33', { roughness: .1, metalness: .6 });
+const glass = () => mat('#1b2833', { roughness: .05, metalness: .72, envMapIntensity: 1.45 });
 function box(g: THREE.Object3D, w: number, h: number, d: number, m: THREE.Material | string, x: number, y: number, z: number) {
   const me = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), typeof m === 'string' ? mat(m) : m); me.position.set(x, y, z); me.castShadow = true; me.receiveShadow = true; g.add(me); return me;
 }
@@ -24,8 +24,33 @@ function livery(text: string, w: number, h: number, bg: string, fg: string) {
   const t = tex(512, 96, g => { g.fillStyle = bg; g.fillRect(0, 0, 512, 96); g.fillStyle = fg; g.font = '900 52px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 256, 52); });
   return new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: t, transparent: bg === 'rgba(0,0,0,0)' }));
 }
-function lights(g: THREE.Object3D, hw: number, y: number, zf: number, zr: number) {
-  for (const s of [-1, 1]) { box(g, .38, .16, .05, mat('#fffbe6', { emissive: '#fff4c2', emissiveIntensity: .6 }), s * (hw - .3), y, zf); box(g, .14, .4, .05, mat('#c1121f', { emissive: '#7a0b12', emissiveIntensity: .5 }), s * (hw - .08), y + .2, zr); }
+const vehBeamMats: THREE.MeshBasicMaterial[] = [];
+const sharedBeamGeo = new THREE.ConeGeometry(0.95, 6.2, 10, 1, true);
+sharedBeamGeo.rotateX(-Math.PI / 2);
+
+function lights(g: THREE.Object3D, hw: number, y: number, zf: number, zr: number, withBeams = true) {
+  const headMat = new THREE.MeshStandardMaterial({ color: '#fffdf2', emissive: '#ffe9b0', emissiveIntensity: .45, roughness: .15, toneMapped: false });
+  headMat.userData.day = .35; headMat.userData.base = 2.8; NIGHT.mats.push(headMat);
+  const tailMat = new THREE.MeshStandardMaterial({ color: '#d91625', emissive: '#ff1b2d', emissiveIntensity: .4, roughness: .2, toneMapped: false });
+  tailMat.userData.day = .3; tailMat.userData.base = 2.4; NIGHT.mats.push(tailMat);
+  const beamMat = withBeams ? new THREE.MeshBasicMaterial({ color: '#ffe5aa', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }) : null;
+  if (beamMat) vehBeamMats.push(beamMat);
+  for (const s of [-1, 1]) {
+    box(g, .38, .16, .06, headMat, s * (hw - .3), y, zf);
+    box(g, .16, .38, .06, tailMat, s * (hw - .12), y + .16, zr);
+    if (beamMat) {
+      const beam = new THREE.Mesh(sharedBeamGeo, beamMat);
+      beam.position.set(s * (hw - .3), Math.max(.42, y - .24), zf + 3.15);
+      beam.rotation.x = 0.08;
+      g.add(beam);
+    }
+  }
+}
+
+/** Gece/gündüz geçişinde tüm araç far konilerinin görünürlüğünü günceller. */
+export function updateVehicleBeams(night: number) {
+  const op = 0.14 * Math.max(0, Math.min(1, (night - 0.15) / 0.55));
+  for (const m of vehBeamMats) m.opacity = op;
 }
 
 export type VehKind = 'vw' | 'ford' | 'tucson' | 'c3' | 'taxi' | 'police' | 'car' | 'bus' | 'garbage' | 'icecream' | 'moto' | 'wcar';
@@ -97,16 +122,18 @@ function buildMoto(g: THREE.Group) {
 interface VanModelSpec { file: string; len: number; wid?: number; hgt?: number; overlays: (g: THREE.Object3D) => void }
 const VAN_MODELS: Partial<Record<VehKind, VanModelSpec>> = {
   vw: { file: 'van-transporter.glb', len: 4.9, wid: 1.96, hgt: 1.95, overlays: g => {
-    // modelde yazı yok: mevcut beyaz "PEHLİVAN MARKET" yan yazıları korunur
+    // modelde yazı yok: mevcut beyaz "PEHLİVAN MARKET" yan yazıları + gece parlayan far/stoplar korunur
     for (const s of [-1, 1]) { const l = livery('PEHLİVAN MARKET', 2.1, .28, 'rgba(0,0,0,0)', '#ffffff'); l.position.set(s * .93, .8, -.5); l.rotation.y = s * Math.PI / 2; g.add(l); }
+    lights(g, .94, .88, 2.42, -2.42);
   } },
   ford: { file: 'van-transit.glb', len: 6.4, overlays: g => {
-    // modelde yazı yok: mevcut "PEHLİVAN MARKET" giydirmesi yanlara ve arkaya eklenir
+    // modelde yazı yok: mevcut "PEHLİVAN MARKET" giydirmesi + gece parlayan far/stoplar eklenir
     for (const s of [-1, 1]) {
       const l = livery('PEHLİVAN MARKET', 3.4, .62, 'rgba(0,0,0,0)', '#c8202f'); l.position.set(s * .945, 1.72, -.85); l.rotation.y = s * Math.PI / 2; g.add(l);
       const l2 = livery('Osmangazi · Bursa', 2.7, .27, 'rgba(0,0,0,0)', '#334155'); l2.position.set(s * .945, 1.26, -.85); l2.rotation.y = s * Math.PI / 2; g.add(l2);
     }
     const back = livery('PEHLİVAN', 1.4, .36, 'rgba(0,0,0,0)', '#c8202f'); back.position.set(0, 1.85, -3.21); back.rotation.y = Math.PI; g.add(back);
+    lights(g, .98, 1.02, 3.18, -3.18);
   } },
 };
 const vanCache = new Map<string, Promise<THREE.Group>>();
@@ -125,15 +152,17 @@ export class Vehicle {
   x = 0; z = 0; h = 0; v = 0; steer = 0;
   driver: string | null = null; driverName = ''; remoteAt = 0; lastBy = '';
   circles: number[]; r: number; maxV: number; wheelBase: number; len: number;
+  private scene: THREE.Scene;
   plate: THREE.Sprite | null = null; modelLoaded = false; siren: THREE.Mesh[] = []; ai = false;
   constructor(public id: VehKind, public drivable: boolean, scene: THREE.Scene) {
+    this.scene = scene;
     if (id === 'vw') { buildVW(this.body, this.front); this.circles = [-1.6, 0, 1.6]; this.r = .98; this.maxV = 19; this.wheelBase = 3.0; this.len = 4.9; }
     else if (id === 'ford') { buildFord(this.body, this.front); this.circles = [-2.3, -.8, .8, 2.4]; this.r = 1.04; this.maxV = 17; this.wheelBase = 3.75; this.len = 6.4; }
     else if (id === 'tucson') { buildCar(this.body, '#8d9296', 4.5, 1.65); this.circles = [-1.4, 0, 1.4]; this.r = .93; this.maxV = 0; this.wheelBase = 2.7; this.len = 4.5; }
     else if (id === 'taxi') { buildCar(this.body, '#f6c400', 4.4, 1.5); box(this.body, .5, .2, .3, '#222', 0, 1.6, -.2); this.circles = [-1.3, 0, 1.3]; this.r = .9; this.maxV = 0; this.wheelBase = 2.6; this.len = 4.4; }
     else if (id === 'police') {
       buildCar(this.body, '#f4f6f8', 4.6, 1.55); box(this.body, 1.82, .22, 4.62, '#1d4ed8', 0, .78, 0);
-      this.siren = [box(this.body, .5, .16, .3, mat('#ff2a2a', { emissive: '#ff0000', emissiveIntensity: 1 }), -.3, 1.64, -.2), box(this.body, .5, .16, .3, mat('#2a6bff', { emissive: '#0040ff', emissiveIntensity: 1 }), .3, 1.64, -.2)];
+      this.siren = [box(this.body, .5, .16, .3, new THREE.MeshStandardMaterial({ color: '#ff2a2a', emissive: '#ff1515', emissiveIntensity: 1.5, roughness: .2, toneMapped: false }), -.3, 1.64, -.2), box(this.body, .5, .16, .3, new THREE.MeshStandardMaterial({ color: '#2a6bff', emissive: '#1e6bff', emissiveIntensity: 1.5, roughness: .2, toneMapped: false }), .3, 1.64, -.2)];
       this.circles = [-1.4, 0, 1.4]; this.r = .92; this.maxV = 0; this.wheelBase = 2.7; this.len = 4.6;
     }
     else if (id === 'car') { buildCar(this.body, ['#b91c1c', '#1e3a8a', '#e5e7eb', '#374151', '#15803d'][Math.floor(Math.random() * 5)], 4.3, 1.5); this.circles = [-1.3, 0, 1.3]; this.r = .9; this.maxV = 0; this.wheelBase = 2.6; this.len = 4.3; }
@@ -163,10 +192,26 @@ export class Vehicle {
       const wrap = new THREE.Object3D(); wrap.name = 'vanModel'; wrap.add(inner);
       model.traverse(o => {
         const m = o as THREE.Mesh; if (!m.isMesh) return;
-        m.castShadow = true; m.receiveShadow = false;
+        m.castShadow = true; m.receiveShadow = true;
         const src = m.material as THREE.MeshStandardMaterial;
-        const mm = new THREE.MeshStandardMaterial({ map: src.map, color: new THREE.Color(1.3, 1.3, 1.3), roughness: .55, metalness: .15 });
-        if (src.map) { src.map.anisotropy = 4; src.map.colorSpace = THREE.SRGBColorSpace; mm.emissive.set('#ffffff'); mm.emissiveMap = src.map; mm.emissiveIntensity = .18; mm.userData.base = .35; mm.userData.day = .18; NIGHT.mats.push(mm); }
+        const mm = new THREE.MeshStandardMaterial({
+          map: src.map,
+          color: new THREE.Color(1.08, 1.08, 1.08),
+          roughness: .34,
+          metalness: .28,
+          envMapIntensity: 1.35,
+        });
+        if (src.map) {
+          src.map.anisotropy = 8;
+          src.map.colorSpace = THREE.SRGBColorSpace;
+          mm.emissive.set('#fff8ec');
+          mm.emissiveMap = src.map;
+          mm.emissiveIntensity = .08;
+          mm.userData.day = .08;
+          mm.userData.base = .22;
+          NIGHT.mats.push(mm);
+        }
+        const env = this.scene.userData.envMap as THREE.Texture | undefined; if (env) mm.envMap = env;
         m.material = mm;
       });
       for (const o of procedural) o.visible = false;

@@ -1,10 +1,14 @@
 import './styles.css';
 import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { World, isInsideMarket, mat } from './world';
 import { Avatar, Npc } from './avatar';
 import { Net, localPlayers, type PosMsg, type PresenceMeta, type NetMode, type ConnState } from './net';
 import { Audio } from './audio';
-import { Vehicle, VEH_NAMES, type VehKind } from './vehicles';
+import { Vehicle, VEH_NAMES, updateVehicleBeams, type VehKind } from './vehicles';
 import { missionFor, BADGES, type Mission, type Obj } from './missions';
 import { route, streetName, trafficRoads } from './route';
 import { Life } from './life';
@@ -26,15 +30,34 @@ applyLayout();
 const canvas = $<HTMLCanvasElement>('scene');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, isTouch ? 1.5 : 2));
-renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
-renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.04;
 const world = new World();
+world.initEnvironment(renderer);
 const scene = world.scene;
-const camera = new THREE.PerspectiveCamera(60, 1, .2, 2000);
+const camera = new THREE.PerspectiveCamera(60, 1, .2, 2200);
 const audio = new Audio();
 world.onDoor = () => audio.play('door');
 
-function resize() { applyLayout(); const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+// Post-processing: masaüstünde yumuşak bloom (sokak lambaları, farlar, sirenler, tabelalar parlar)
+const useBloom = !isTouch;
+const composer = useBloom ? new EffectComposer(renderer) : null;
+const bloomPass = useBloom ? new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.22, 0.45, 1.35) : null;
+if (composer && bloomPass) {
+  composer.addPass(new RenderPass(scene, camera));
+  composer.addPass(bloomPass);
+  composer.addPass(new OutputPass());
+}
+
+function resize() {
+  applyLayout();
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h, false);
+  composer?.setSize(w, h);
+  bloomPass?.resolution.set(w, h);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
 addEventListener('resize', resize); resize();
 
 // ---------- Durum ----------
@@ -564,7 +587,15 @@ const headL = new THREE.SpotLight('#fff3c4', 0, 45, .55, .5, 1.2); scene.add(hea
 let clockOverride: number | null = null, dayT = 0, salaryAt = performance.now();
 function updateWorldExtras(dt: number, time: number, now: number) {
   updateTraffic(dt); updatePolice(dt, time); updateKid(dt);
-  if (now - dayT > 400) { dayT = now; world.setTime(clockOverride ?? (Date.now() % 600000) / 600000); if (NIGHT.glow) NIGHT.glow.opacity = .32 * world.night; updateTrafficLights(Date.now()); }
+  if (now - dayT > 400) {
+    dayT = now;
+    world.setTime(clockOverride ?? (Date.now() % 600000) / 600000);
+    if (NIGHT.glow) NIGHT.glow.opacity = .36 * world.night;
+    updateVehicleBeams(world.night);
+    renderer.toneMappingExposure = 1.02 + world.night * 0.16;
+    if (bloomPass) bloomPass.strength = 0.22 + world.night * 0.1;
+    updateTrafficLights(Date.now());
+  }
   if (driving && world.night > .3) { const h = driving.h; headL.intensity = 80 * world.night; headL.position.set(driving.x + Math.sin(h) * 2.2, 1.1, driving.z + Math.cos(h) * 2.2); headL.target.position.set(driving.x + Math.sin(h) * 16, 0, driving.z + Math.cos(h) * 16); headL.target.updateMatrixWorld(); } else headL.intensity = 0;
   if (me && starLvl > 0 && now - lastHitAt > 90000) { starLvl--; pedHits = Math.min(pedHits, starLvl); lastHitAt = now; renderHud(); }
   if (me && now - salaryAt > 300000) { salaryAt = now; addMoney(20); toast('💵 Maaş yattı: +20₺', 2200); }
@@ -851,6 +882,8 @@ function loop(now: number) {
     if (snapCam) { camera.position.copy(want); camLook.copy(head); snapCam = false; }
     camera.position.lerp(want, Math.min(1, dt * 10)); camLook.lerp(camMode === 'orbit' ? new THREE.Vector3(P.x, 0, P.z) : head, Math.min(1, dt * 14)); camera.lookAt(camLook);
   }
+  const targetFov = driving ? 60 + Math.min(8, Math.abs(driving.v) * 0.42) : 60;
+  if (Math.abs(camera.fov - targetFov) > 0.05) { camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 6); camera.updateProjectionMatrix(); }
   world.followSun(me ? P.x : 0, me ? P.z : 0);
   // dünya güncellemeleri
   const actors = [{ x: P.x, z: P.z }]; for (const p of peers.values()) actors.push(p.av.group.position); for (const n of npcs) actors.push(n.av.group.position);
@@ -880,7 +913,7 @@ function loop(now: number) {
 
   for (let i = floats.length - 1; i >= 0; i--) { const f = floats[i]; f.t += dt; f.s.position.y += dt * 1.1; f.s.material.opacity = 1 - f.t / 1.6; if (f.t > 1.6) { scene.remove(f.s); floats.splice(i, 1); } }
   if (me && now - mmT > 90) { mmT = now; drawMinimap(); }
-  renderer.render(scene, camera);
+  if (composer) composer.render(); else renderer.render(scene, camera);
   requestAnimationFrame(loop);
 }
 function updatePrompt() {
@@ -918,4 +951,4 @@ async function checkVersion() {
 void checkVersion(); setInterval(checkVersion, 90000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) void checkVersion(); });
 requestAnimationFrame(loop);
-(window as unknown as { __pm: unknown }).__pm = { catQ, VET,  life,  get ms() { return ms; }, startMission, missionFor, callBoss, crash, callPolice, npcs, get police() { return police; }, get tutOpen() { return tutOpen; }, setClock: (c: number | null) => { clockOverride = c; dayT = 0; }, resetCd: () => { crashCd = 0; }, addXp, spawnKid, get kid() { return kid; }, traffic, scene, get zone() { return zone; }, get fading() { return fading; }, passDoor, DOORS, nearDoor, world, players, peers, get me() { return me; }, P, vehicles, get driving() { return driving; }, custs, enterVehicle, exitVehicle, talk, drv, renderer, get yaw() { return yaw; }, set yaw(v: number) { yaw = v; }, set pitch(v: number) { pitch = v; } };
+(window as unknown as { __pm: unknown }).__pm = { catQ, VET,  life,  get ms() { return ms; }, startMission, missionFor, callBoss, crash, callPolice, npcs, get police() { return police; }, get tutOpen() { return tutOpen; }, setClock: (c: number | null) => { clockOverride = c; dayT = 0; }, resetCd: () => { crashCd = 0; }, addXp, spawnKid, get kid() { return kid; }, traffic, scene, get zone() { return zone; }, get fading() { return fading; }, passDoor, DOORS, nearDoor, world, players, peers, get me() { return me; }, P, vehicles, get driving() { return driving; }, custs, enterVehicle, exitVehicle, talk, drv, renderer, composer, bloomPass, get yaw() { return yaw; }, set yaw(v: number) { yaw = v; }, set pitch(v: number) { pitch = v; } };
