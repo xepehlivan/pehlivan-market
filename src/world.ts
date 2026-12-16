@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { TASKS, HELPS } from './data';
 import { buildCity, PolyGrid, NIGHT, streetFurniture } from './city';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
 export interface AABB { minX: number; maxX: number; minZ: number; maxZ: number }
 export interface MapRect { x: number; z: number; w: number; d: number; c: string }
@@ -67,6 +69,42 @@ export class World {
     this.market(); this.exterior(); this.missionsOutside(); this.decor(); this.boundary();
     s.add(this.marketUpper);
     this.validate();
+    this.loadMarketModel();
+  }
+  /** Meshy.ai ile üretilmiş market dış cephesi (public/assets/market-facade.glb). Yüklenene / hata olursa prosedürel bina kalır. */
+  facadeLoaded = false;
+  private loadMarketModel() {
+    const url = new URL('assets/market-facade.glb', document.baseURI).href;
+    new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load(url, g => {
+      const model = g.scene;
+      // Model ölçüleri: ön cephe (+Z) kapısı x≈-0.05, z≈0.545; zemin kat x -0.931..0.712, z -0.552..0.545; taban y≈-0.951
+      const sx = 28 / 1.643, sz = 20 / 1.097, sy = sx;
+      model.scale.set(sx, sy, sz);
+      model.position.set(sx * 0.05, sy * 0.951, 10.2 - sz * 0.545);
+      model.traverse(o => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh) return;
+        m.castShadow = true; m.receiveShadow = false;
+        const src = m.material as THREE.MeshStandardMaterial;
+        const mm = new THREE.MeshStandardMaterial({ map: src.map, color: new THREE.Color(1.45, 1.45, 1.45), roughness: .9, metalness: 0, side: THREE.FrontSide });
+        if (src.map) { src.map.anisotropy = 4; src.map.colorSpace = THREE.SRGBColorSpace; mm.emissive.set('#ffffff'); mm.emissiveMap = src.map; mm.emissiveIntensity = .22; mm.userData.base = .3; mm.userData.day = .22; NIGHT.mats.push(mm); }
+        m.material = mm;
+      });
+      model.name = 'marketFacade';
+      // prosedürel dış cephe (üst katlar, tabela bandı, bayrak) gizlenir; yükleme başarısızsa görünür kalır
+      for (const c of this.marketUpper.children) c.visible = false;
+      this.marketUpper.add(model);
+      for (const o of this.facadeHide) o.visible = false;
+      this.facadeLoaded = true;
+    }, undefined, err => { console.warn('[world] market modeli yüklenemedi, prosedürel bina kullanılıyor', err); });
+  }
+  facadeHide: THREE.Object3D[] = [];
+  private facadeInside = false;
+  /** içerideyken prosedürel ön cephe duvarları görünür kalır (içeriden dışarısı görünmesin) */
+  setInside(inside: boolean) {
+    if (inside === this.facadeInside) return;
+    this.facadeInside = inside;
+    if (this.facadeLoaded) for (const o of this.facadeHide) o.visible = inside;
   }
   private rand() { this.rng = (this.rng * 16807) % 2147483647; return this.rng / 2147483647; }
 
@@ -129,7 +167,7 @@ export class World {
     this.skyU.bot.value.copy(L('#1b2340', '#ffe6c4', day)).lerp(new THREE.Color('#ff7a45'), dusk * .7);
     (this.scene.fog as THREE.Fog).color.copy(L('#141c33', '#dfe9f2', day)).lerp(new THREE.Color('#e8a27a'), dusk * .4);
     this.sun.color.set('#fff1d6').lerp(new THREE.Color('#ff9a5a'), dusk);
-    for (const m of NIGHT.mats) m.emissiveIntensity = (m.userData.base ?? 1) * this.night;
+    for (const m of NIGHT.mats) m.emissiveIntensity = (m.userData.day ?? 0) + (m.userData.base ?? 1) * this.night;
     return day;
   }
   followSun(x: number, z: number) {
@@ -158,15 +196,15 @@ export class World {
     const glass = new THREE.MeshPhysicalMaterial({ color: '#bfe3f5', roughness: .05, metalness: .1, transparent: true, opacity: .28, depthWrite: false });
     for (const [x0, x1] of [[-14, -2], [2, 14]]) {
       const w = x1 - x0, cx = (x0 + x1) / 2;
-      this.box(w, .6, T, dark, cx, .3, 10, { block: true });
-      const g = this.box(w, 2.6, .08, glass, cx, 1.9, 10, { cast: false, block: true }); g.renderOrder = 2;
-      this.box(w, 1, T, dark, cx, 3.7, 10, { block: true });
+      this.facadeHide.push(this.box(w, .6, T, dark, cx, .3, 10, { block: true }));
+      const g = this.box(w, 2.6, .08, glass, cx, 1.9, 10, { cast: false, block: true }); g.renderOrder = 2; this.facadeHide.push(g);
+      this.facadeHide.push(this.box(w, 1, T, dark, cx, 3.7, 10, { block: true }));
       this.colliders.push({ minX: x0, maxX: x1, minZ: 9.85, maxZ: 10.15 });
-      for (let x = x0 + 3; x < x1; x += 3) this.box(.12, 2.6, .14, dark, x, 1.9, 10);
+      for (let x = x0 + 3; x < x1; x += 3) this.facadeHide.push(this.box(.12, 2.6, .14, dark, x, 1.9, 10));
     }
-    this.box(4, 1, T, dark, 0, 3.7, 10, { block: true });
+    this.facadeHide.push(this.box(4, 1, T, dark, 0, 3.7, 10, { block: true }));
     // otomatik sürgülü kapı
-    const pL = this.box(2, 3.2, .08, glass, -1, 1.6, 10.05, { cast: false }), pR = this.box(2, 3.2, .08, glass, 1, 1.6, 10.05, { cast: false });
+    const pL = this.box(2, 3.2, .08, glass, -1, 1.6, 10.05, { cast: false }), pR = this.box(2, 3.2, .08, glass, 1, 1.6, 10.05, { cast: false }); this.facadeHide.push(pL, pR);
     this.doors.push({ panels: [
       { mesh: pL, closed: new THREE.Vector3(-1, 1.6, 10.05), open: new THREE.Vector3(-2.9, 1.6, 10.2) },
       { mesh: pR, closed: new THREE.Vector3(1, 1.6, 10.05), open: new THREE.Vector3(2.9, 1.6, 10.2) }], cx: 0, cz: 10, range: 4.2, t: 0, wasOpen: false });
@@ -295,11 +333,11 @@ export class World {
     this.truck(11.5, -19.6);
     // market önü: kepenk ızgaraları, Algida afişleri, klimalar, sandık dondurucu, şemsiye, meyve tezgâhı
     const grill = canvasTex(64, 64, (g, w) => { g.clearRect(0, 0, w, w); g.strokeStyle = 'rgba(70,74,78,.9)'; g.lineWidth = 3; for (let i = 0; i < w; i += 8) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, w); g.stroke(); g.beginPath(); g.moveTo(0, i); g.lineTo(w, i); g.stroke(); } }, 8, 2);
-    for (const cx of [-8, 8]) { const gr = this.box(11.6, 1.1, .03, new THREE.MeshStandardMaterial({ map: grill, transparent: true, alphaTest: .2, side: THREE.DoubleSide }), cx, 2.65, 10.2, { cast: false }); gr.renderOrder = 3; }
+    for (const cx of [-8, 8]) { const gr = this.box(11.6, 1.1, .03, new THREE.MeshStandardMaterial({ map: grill, transparent: true, alphaTest: .2, side: THREE.DoubleSide }), cx, 2.65, 10.2, { cast: false }); gr.renderOrder = 3; this.facadeHide.push(gr); }
     const algida = canvasTex(128, 160, (g) => { g.fillStyle = '#e30613'; g.fillRect(0, 0, 128, 160); g.fillStyle = '#fff'; g.beginPath(); g.arc(64, 50, 34, 0, 7); g.fill(); g.fillStyle = '#e30613'; g.font = '900 22px system-ui'; g.textAlign = 'center'; g.fillText('Algida', 64, 58); g.fillStyle = '#f7c948'; g.beginPath(); g.moveTo(44, 100); g.lineTo(84, 100); g.lineTo(64, 150); g.fill(); g.fillStyle = '#7b3f20'; g.beginPath(); g.arc(64, 98, 20, Math.PI, 0); g.fill(); });
-    for (const x of [-11, -6, 5, 11.5]) { const ps = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.4), new THREE.MeshStandardMaterial({ map: algida })); ps.position.set(x, 1.5, 10.1); this.scene.add(ps); }
-    this.box(.06, 3.2, .1, '#c8202f', -2.05, 1.6, 10.1); this.box(.06, 3.2, .1, '#c8202f', 2.05, 1.6, 10.1); this.box(4.1, .12, .1, '#c8202f', 0, 3.2, 10.1);
-    for (const x of [-12.6, -4.2]) this.box(.9, .6, .35, '#e9ecee', x, 2.9, 10.35);
+    for (const x of [-11, -6, 5, 11.5]) { const ps = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.4), new THREE.MeshStandardMaterial({ map: algida })); ps.position.set(x, 1.5, 10.1); this.scene.add(ps); this.facadeHide.push(ps); }
+    for (const [w, h, x, y] of [[.06, 3.2, -2.05, 1.6], [.06, 3.2, 2.05, 1.6], [4.1, .12, 0, 3.2]] as const) this.facadeHide.push(this.box(w, h, .1, '#c8202f', x, y, 10.1));
+    for (const x of [-12.6, -4.2]) this.facadeHide.push(this.box(.9, .6, .35, '#e9ecee', x, 2.9, 10.35));
     this.box(1.3, .85, .7, '#f6f7f8', 4.3, .43, 10.75, { solid: true });
     const um = new THREE.Mesh(new THREE.ConeGeometry(1.9, .8, 8, 1, true), mat('#d81e2c', { side: THREE.DoubleSide })); um.position.set(-9.5, 2.6, 11.2); this.scene.add(um);
     this.box(.06, 2.6, .06, '#ddd', -9.5, 1.3, 11.2);

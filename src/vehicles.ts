@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import { mat } from './world';
+import { NIGHT } from './city';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { World } from './world';
 
 function tex(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) {
@@ -88,12 +91,41 @@ function buildMoto(g: THREE.Group) {
   box(g, .5, .5, 1.7, '#dc2626', 0, .6, 0); box(g, .4, .85, .3, '#1d4ed8', 0, 1.3, -.1); const hd = new THREE.Mesh(new THREE.SphereGeometry(.22, 10, 8), mat('#e9b48f')); hd.position.set(0, 1.95, -.05); g.add(hd);
   box(g, .26, .12, .26, '#dc2626', 0, 2.1, -.05); box(g, .62, .55, .6, '#f59e0b', 0, 1.15, -.95); wheel(g, 0, .65, .9); wheel(g, 0, -.65, .9);
 }
+
+// ---------- Meshy.ai van modelleri (public/assets/van-*.glb). Yüklenene kadar / hata olursa prosedürel gövde kalır. ----------
+// Modellerin burnu -X yönünde; oyun ileri yönü +Z => Y ekseninde +90°. Tabanı y=0'a, boyu mevcut araç boyuna ölçeklenir.
+interface VanModelSpec { file: string; len: number; wid?: number; hgt?: number; overlays: (g: THREE.Object3D) => void }
+const VAN_MODELS: Partial<Record<VehKind, VanModelSpec>> = {
+  vw: { file: 'van-transporter.glb', len: 4.9, wid: 1.96, hgt: 1.95, overlays: g => {
+    // modelde yazı yok: mevcut beyaz "PEHLİVAN MARKET" yan yazıları korunur
+    for (const s of [-1, 1]) { const l = livery('PEHLİVAN MARKET', 2.1, .28, 'rgba(0,0,0,0)', '#ffffff'); l.position.set(s * .93, .8, -.5); l.rotation.y = s * Math.PI / 2; g.add(l); }
+  } },
+  ford: { file: 'van-transit.glb', len: 6.4, overlays: g => {
+    // modelde yazı yok: mevcut "PEHLİVAN MARKET" giydirmesi yanlara ve arkaya eklenir
+    for (const s of [-1, 1]) {
+      const l = livery('PEHLİVAN MARKET', 3.4, .62, 'rgba(0,0,0,0)', '#c8202f'); l.position.set(s * .945, 1.72, -.85); l.rotation.y = s * Math.PI / 2; g.add(l);
+      const l2 = livery('Osmangazi · Bursa', 2.7, .27, 'rgba(0,0,0,0)', '#334155'); l2.position.set(s * .945, 1.26, -.85); l2.rotation.y = s * Math.PI / 2; g.add(l2);
+    }
+    const back = livery('PEHLİVAN', 1.4, .36, 'rgba(0,0,0,0)', '#c8202f'); back.position.set(0, 1.85, -3.21); back.rotation.y = Math.PI; g.add(back);
+  } },
+};
+const vanCache = new Map<string, Promise<THREE.Group>>();
+function fetchVan(file: string) {
+  let p = vanCache.get(file);
+  if (!p) {
+    const url = new URL('assets/' + file, document.baseURI).href;
+    p = new Promise<THREE.Group>((res, rej) => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load(url, g => res(g.scene), undefined, rej));
+    vanCache.set(file, p);
+  }
+  return p.then(s => s.clone(true));
+}
+
 export class Vehicle {
   group = new THREE.Group(); body = new THREE.Group(); front: THREE.Group[] = [];
   x = 0; z = 0; h = 0; v = 0; steer = 0;
   driver: string | null = null; driverName = ''; remoteAt = 0; lastBy = '';
   circles: number[]; r: number; maxV: number; wheelBase: number; len: number;
-  plate: THREE.Sprite | null = null; siren: THREE.Mesh[] = []; ai = false;
+  plate: THREE.Sprite | null = null; modelLoaded = false; siren: THREE.Mesh[] = []; ai = false;
   constructor(public id: VehKind, public drivable: boolean, scene: THREE.Scene) {
     if (id === 'vw') { buildVW(this.body, this.front); this.circles = [-1.6, 0, 1.6]; this.r = .98; this.maxV = 19; this.wheelBase = 3.0; this.len = 4.9; }
     else if (id === 'ford') { buildFord(this.body, this.front); this.circles = [-2.3, -.8, .8, 2.4]; this.r = 1.04; this.maxV = 17; this.wheelBase = 3.75; this.len = 6.4; }
@@ -114,6 +146,34 @@ export class Vehicle {
       this.circles = [-1.3, 0, 1.3]; this.r = .9; this.maxV = 0; this.wheelBase = 2.6; this.len = 4.4; }
     else { buildCar(this.body, '#d8c7a4', 4.0, 1.5); this.circles = [-1.2, 0, 1.2]; this.r = .88; this.maxV = 0; this.wheelBase = 2.5; this.len = 4; }
     this.group.add(this.body); scene.add(this.group);
+    if (VAN_MODELS[id]) this.loadVanModel(VAN_MODELS[id]!);
+  }
+  private loadVanModel(spec: VanModelSpec) {
+    const procedural = [...this.body.children];
+    fetchVan(spec.file).then(model => {
+      const bb = new THREE.Box3().setFromObject(model);
+      const size = bb.getSize(new THREE.Vector3()), c = bb.getCenter(new THREE.Vector3());
+      const s = spec.len / size.x;
+      const inner = new THREE.Group(); inner.add(model);
+      inner.rotation.y = Math.PI / 2;            // burun -X -> +Z
+      // Meshy Transporter modeli basık/dar: boy çarpışma boyunda kalır, genişlik ve yükseklik eski gövdeye getirilir
+      const sw = spec.wid ? spec.wid / size.z : s, sh = spec.hgt ? spec.hgt / size.y : s;
+      inner.scale.set(s, sh, sw);
+      inner.position.set(c.z * sw, -bb.min.y * sh, -c.x * s);
+      const wrap = new THREE.Object3D(); wrap.name = 'vanModel'; wrap.add(inner);
+      model.traverse(o => {
+        const m = o as THREE.Mesh; if (!m.isMesh) return;
+        m.castShadow = true; m.receiveShadow = false;
+        const src = m.material as THREE.MeshStandardMaterial;
+        const mm = new THREE.MeshStandardMaterial({ map: src.map, color: new THREE.Color(1.3, 1.3, 1.3), roughness: .55, metalness: .15 });
+        if (src.map) { src.map.anisotropy = 4; src.map.colorSpace = THREE.SRGBColorSpace; mm.emissive.set('#ffffff'); mm.emissiveMap = src.map; mm.emissiveIntensity = .18; mm.userData.base = .35; mm.userData.day = .18; NIGHT.mats.push(mm); }
+        m.material = mm;
+      });
+      for (const o of procedural) o.visible = false;
+      this.body.add(wrap);
+      spec.overlays(wrap);
+      this.modelLoaded = true;
+    }).catch(err => console.warn('[vehicles] van modeli yüklenemedi, prosedürel gövde kullanılıyor', spec.file, err));
   }
   place(x: number, z: number, h: number) { this.x = x; this.z = z; this.h = h; this.sync(); }
   sync() { this.group.position.set(this.x, 0, this.z); this.group.rotation.y = this.h; for (const f of this.front) f.rotation.y = this.steer * .6; }
