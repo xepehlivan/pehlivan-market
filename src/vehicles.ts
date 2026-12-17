@@ -4,6 +4,7 @@ import { NIGHT } from './city';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { World } from './world';
+import { curbPush } from './drivable';
 
 function tex(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) {
   const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d')!);
@@ -254,12 +255,26 @@ export class Vehicle {
       }
     }
     if (impact > 2.4) this.v *= -.25; else if (impact > .2) this.v *= .9;
+    // bordür / sürülebilir alan sınırı: kaldırıma, bina arasına ya da çapraz araziye çıkılmaz; yol kenarı boyunca kayar
+    let curb = 0, cnx = 0, cnz = 0;
+    for (let it = 0; it < 2; it++) for (let i = 0; i < this.circles.length; i++) {
+      const p = this.circlePos(i), pu = curbPush(p.x, p.z); if (!pu) continue;
+      const pl = Math.hypot(pu.x, pu.z); if (pl < 1e-5) continue;
+      this.x += pu.x; this.z += pu.z;
+      const nx = pu.x / pl, nz = pu.z / pl, vn = -(fx * nx + fz * nz) * this.v;
+      if (vn > curb) { curb = vn; cnx = nx; cnz = nz; }
+    }
+    if (curb > .1) {
+      this.v *= Math.max(.4, 1 - curb * .08);
+      const dot = fx * cnx + fz * cnz;
+      if (Math.abs(dot) < .9) { const tx = fx - cnx * dot, tz = fz - cnz * dot; let d = Math.atan2(tx, tz) - this.h; d = Math.atan2(Math.sin(d), Math.cos(d)); this.h += d * Math.min(1, dt * 7); }
+    }
     for (const p of peds) {
       if (Math.abs(this.v) < 1.2) continue;
       for (let i = 0; i < this.circles.length; i++) { const c = this.circlePos(i); if (Math.hypot(p.x - c.x, p.z - c.z) < this.r + .35) { ped = true; p.hit?.(); break; } }
     }
     this.sync();
     for (const w of this.body.children) if (w instanceof THREE.Group) w.children[0].rotation.x += this.v * dt / .36;
-    return { impact, ped, hitVeh };
+    return { impact, ped, hitVeh, curb };
   }
 }

@@ -59,7 +59,7 @@ export const TASKS: Task[] = [
   { id: 'tes1', cat: 'Dış iş', title: 'Müşteriye eve teslimat (Alemdar Camii)', points: 70, veh: 180, steps: [
     s('Siparişi araca yükle', 0, 19, 10, 'Otopark'), s('Araçla adrese teslim et', -105.2, -33, 12, 'Alemdar Camii yakını', true) ] },
   { id: 'tes2', cat: 'Dış iş', title: 'Benzinlik yanındaki müşteriye su götür', points: 90, veh: 240, steps: [
-    s('Su damacanalarını araca yükle', 0, 19, 12, 'Otopark'), s('Araçla Shell benzinlik yanına götür', 305, -395, 12, 'Shell benzinlik', true) ] },
+    s('Su damacanalarını araca yükle', 0, 19, 12, 'Otopark'), s('Araçla Kükürtlü Petrol\'deki Hasan Amca\'ya götür', 246, -376, 12, 'Kükürtlü Petrol', true) ] },
 ];
 export const TASK_BY_ID = new Map(TASKS.map(t => [t.id, t]));
 export const taskDuration = (t: Task) => t.steps.reduce((a, b) => a + b.dur, 0);

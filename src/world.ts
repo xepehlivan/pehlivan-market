@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { TASKS, HELPS } from './data';
 import { buildCity, PolyGrid, NIGHT, streetFurniture } from './city';
+import { buildCityDetails } from './citydetail';
+import { STATION } from './places';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
@@ -77,7 +79,7 @@ export class World {
     const s = this.scene;
     s.fog = new THREE.FogExp2('#d8e5f2', 0.0024);
     s.background = new THREE.Color('#a9cbee');
-    this.sky(); this.lights(); buildCity(this, () => this.rand()); streetFurniture(this); this.street();
+    this.sky(); this.lights(); buildCity(this, () => this.rand()); streetFurniture(this); buildCityDetails(this); this.street();
     this.market(); this.exterior(); this.missionsOutside(); this.decor(); this.boundary();
     s.add(this.marketUpper);
     this.validate();
@@ -612,6 +614,76 @@ export class World {
       const sg = signPlane(n, 6.5, .9, c, n.startsWith('FATURA') ? '#1d2124' : '#ffffff'); sg.position.set(x, 4.6, BZ + 31.97); this.scene.add(sg);
     }
     this.label(155, BZ + 26.6, '🏦 Banka · Kargo · Fatura', '#0b4ea2');
+    this.station();
+  }
+  /** Kükürtlü Petrol: kanopi, pompa adaları, fiyat totemi, istasyon marketi ve geniş beton saha (Mudanya Cd. kenarı) */
+  private station() {
+    const S = STATION, cx = (S.minX + S.maxX) / 2, cz = (S.minZ + S.maxZ) / 2;
+    const conc = canvasTex(128, 128, (g, w) => { g.fillStyle = '#b9bab6'; g.fillRect(0, 0, w, w); for (let i = 0; i < 700; i++) { const v = 170 + Math.floor(Math.random() * 30); g.fillStyle = 'rgb(' + v + ',' + v + ',' + (v - 4) + ')'; g.fillRect(Math.random() * w, Math.random() * w, 2, 2); } g.strokeStyle = '#8d8e8a'; g.lineWidth = 2; g.strokeRect(0, 0, w, w); }, (S.maxX - S.minX) / 4, (S.maxZ - S.minZ) / 4);
+    const padM = new THREE.MeshStandardMaterial({ map: conc, emissive: '#fff1d4', emissiveMap: conc, emissiveIntensity: 0, roughness: .85, polygonOffset: true, polygonOffsetFactor: -7, polygonOffsetUnits: -14 }); padM.userData.day = 0; padM.userData.base = .42; NIGHT.mats.push(padM);
+    const pad = this.plane(S.maxX - S.minX, S.maxZ - S.minZ, padM, cx, .055, cz); pad.renderOrder = 1;
+    this.mapRects.push({ x: cx, z: cz, w: S.maxX - S.minX, d: S.maxZ - S.minZ, c: '#a8aaa6' });
+    // şerit okları / park çizgileri
+    for (const x of [244.6, 251, 257.4]) this.plane(.15, 20, mat('#f2efe4'), x, .065, -389).renderOrder = 2;
+    // kanopi
+    const C = { x: 251, z: -389, w: 15, d: 22, y: 5.6 };
+    const canM = mat('#f6f6f4', { roughness: .5, emissive: '#fff4dc', emissiveIntensity: 0 }); canM.userData.day = 0; canM.userData.base = .45; NIGHT.mats.push(canM);
+    this.box(C.w, .7, C.d, canM, C.x, C.y, C.z, { map: '#d7263d' });
+    this.box(C.w + .1, .14, C.d + .1, '#ffcf1f', C.x, C.y - .38, C.z);
+    const f1 = signPlane('⛽ KÜKÜRTLÜ PETROL', C.d, .62, '#d7263d', '#ffffff'); f1.position.set(C.x + C.w / 2 + .03, C.y + .02, C.z); f1.rotation.y = Math.PI / 2; this.scene.add(f1);
+    const f2 = signPlane('⛽ KÜKÜRTLÜ PETROL', C.d, .62, '#d7263d', '#ffffff'); f2.position.set(C.x - C.w / 2 - .03, C.y + .02, C.z); f2.rotation.y = -Math.PI / 2; this.scene.add(f2);
+    const f3 = signPlane('KÜKÜRTLÜ PETROL', C.w, .62, '#d7263d', '#ffffff'); f3.position.set(C.x, C.y + .02, C.z + C.d / 2 + .03); this.scene.add(f3);
+    const f4 = signPlane('KÜKÜRTLÜ PETROL', C.w, .62, '#d7263d', '#ffffff'); f4.position.set(C.x, C.y + .02, C.z - C.d / 2 - .03); f4.rotation.y = Math.PI; this.scene.add(f4);
+    const lightM = new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#fff4dc', emissiveIntensity: .3, toneMapped: false }); lightM.userData.day = .3; lightM.userData.base = 2.4; NIGHT.mats.push(lightM);
+    for (const x of [247, 255]) for (const z of [-396, -389, -382]) { const l = new THREE.Mesh(new THREE.PlaneGeometry(2.4, .7), lightM); l.rotation.x = Math.PI / 2; l.position.set(x, C.y - .37, z); this.scene.add(l); }
+    const glowM = new THREE.MeshBasicMaterial({ color: '#fff0c8', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+    const glow = new THREE.Mesh(new THREE.CircleGeometry(1, 28), glowM); glow.rotation.x = -Math.PI / 2; glow.scale.set(9, 13, 1); glow.position.set(C.x, .08, C.z); this.scene.add(glow); this.lampHalos.push(glowM);
+    const glow2 = glow.clone(); glow2.scale.set(6.5, 10, 1); glow2.position.y = .085; this.scene.add(glow2);
+    for (const x of [246.5, 255.5]) for (const z of [-393.8, -384.2]) this.box(.5, C.y - .35, .5, mat('#e9e9e6', { metalness: .3, roughness: .4 }), x, (C.y - .35) / 2, z, { solid: true });
+    // pompa adaları + pompalar
+    const disp = canvasTex(128, 160, g => {
+      g.fillStyle = '#1f2328'; g.fillRect(0, 0, 128, 160); g.fillStyle = '#d7263d'; g.fillRect(0, 0, 128, 26); g.fillStyle = '#fff'; g.font = '900 17px system-ui'; g.textAlign = 'center'; g.fillText('KÜKÜRTLÜ', 64, 19);
+      const rows: [string, string, string][] = [['BENZİN', '44,90', '#22c55e'], ['MOTORİN', '46,20', '#111827'], ['LPG', '23,50', '#3b82f6']];
+      rows.forEach(([n, p, c], i) => { const y = 36 + i * 40; g.fillStyle = c === '#111827' ? '#e5e7eb' : c; g.fillRect(8, y, 112, 14); g.fillStyle = c === '#111827' ? '#111' : '#fff'; g.font = '800 12px system-ui'; g.fillText(n, 64, y + 11); g.fillStyle = '#000'; g.fillRect(14, y + 16, 100, 20); g.fillStyle = '#ffb703'; g.font = '700 18px monospace'; g.fillText(p + ' ₺', 64, y + 32); });
+    });
+    const dispM = new THREE.MeshStandardMaterial({ map: disp, emissive: '#ffffff', emissiveMap: disp, emissiveIntensity: .15, roughness: .4 }); dispM.userData.day = .15; dispM.userData.base = .9; NIGHT.mats.push(dispM);
+    for (const x of [246.5, 255.5]) {
+      this.box(1.6, .22, 11, mat('#d4cfc5'), x, .11, -389, { solid: true });
+      this.box(1.66, .06, 11.06, '#ffcf1f', x, .24, -389, { cast: false });
+      for (const z of [-391.4, -386.6]) {
+        this.box(.62, 1.9, 1.15, mat('#f4f4f2', { roughness: .35 }), x, 1.17, z);
+        this.box(.66, .34, 1.2, '#d7263d', x, 2.28, z);
+        for (const sd of [1, -1]) {
+          const scr = new THREE.Mesh(new THREE.PlaneGeometry(.95, 1.2), dispM); scr.position.set(x + sd * .32, 1.35, z); scr.rotation.y = sd * Math.PI / 2; this.scene.add(scr);
+          this.box(.05, .8, .05, '#1b1b1b', x + sd * .36, .85, z + .42); this.box(.09, .14, .2, '#2f2f2f', x + sd * .38, 1.25, z + .42);
+        }
+      }
+    }
+    // istasyon marketi
+    this.box(7, 4, 16, mat('#f3efe8'), 236.5, 2, -389, { solid: true, block: true, map: '#1d4ed8' });
+    this.box(7.4, .35, 16.4, '#d7263d', 236.5, 4.15, -389);
+    const kgM = mat('#9ecbe0', { roughness: .1, metalness: .2, emissive: '#ffe7b0', emissiveIntensity: .08 }); kgM.userData.day = .08; kgM.userData.base = 1.3; NIGHT.mats.push(kgM);
+    this.box(.08, 2.6, 10, kgM, 240.04, 1.5, -390.5, { cast: false });
+    this.box(.1, 2.4, 1.7, '#2f3a44', 240.05, 1.2, -383.6, { cast: false });
+    const ms = signPlane('İSTASYON MARKET', 9, .9, '#1d4ed8', '#ffffff'); ms.position.set(240.12, 3.4, -389); ms.rotation.y = Math.PI / 2; this.scene.add(ms);
+    this.box(1.6, .95, .7, '#e9ecee', 241.2, .48, -396.5, { solid: true });
+    this.box(1.1, 1.3, .8, '#2563eb', 241.2, .65, -380.2, { solid: true });
+    const lpg = signPlane('LPG TÜP', 1.1, .3, '#2563eb', '#ffffff'); lpg.position.set(241.62, 1.45, -380.2); lpg.rotation.y = Math.PI / 2; this.scene.add(lpg);
+    // hava-su direği
+    this.box(.4, 1.3, .4, '#1d4ed8', 242, .65, -374.5, { solid: true });
+    const hs = signPlane('HAVA · SU', 1.2, .3, '#1d4ed8', '#ffffff'); hs.position.set(242.22, 1.5, -374.5); hs.rotation.y = Math.PI / 2; this.scene.add(hs);
+    // fiyat totemi (yoldan iki yönden okunur)
+    const tot = canvasTex(256, 1024, g => {
+      g.fillStyle = '#1f2328'; g.fillRect(0, 0, 256, 1024); g.fillStyle = '#d7263d'; g.fillRect(0, 0, 256, 300); g.fillStyle = '#ffcf1f'; g.fillRect(0, 290, 256, 16);
+      g.fillStyle = '#fff'; g.font = '900 120px system-ui'; g.textAlign = 'center'; g.fillText('⛽', 128, 140); g.font = '900 40px system-ui'; g.fillText('KÜKÜRTLÜ', 128, 205); g.fillText('PETROL', 128, 255);
+      const rows: [string, string, string][] = [['BENZİN', '44,90', '#22c55e'], ['MOTORİN', '46,20', '#e5e7eb'], ['LPG', '23,50', '#3b82f6']];
+      rows.forEach(([n, p, c], i) => { const y = 340 + i * 200; g.fillStyle = c; g.fillRect(16, y, 224, 46); g.fillStyle = c === '#e5e7eb' ? '#111' : '#fff'; g.font = '900 34px system-ui'; g.fillText(n, 128, y + 36); g.fillStyle = '#000'; g.fillRect(16, y + 56, 224, 100); g.fillStyle = '#ffb703'; g.font = '700 64px monospace'; g.fillText(p, 118, y + 130); g.font = '700 34px system-ui'; g.fillText('₺', 222, y + 128); });
+    });
+    const totM = new THREE.MeshStandardMaterial({ map: tot, emissive: '#ffffff', emissiveMap: tot, emissiveIntensity: .12, roughness: .4, side: THREE.DoubleSide }); totM.userData.day = .12; totM.userData.base = 1; NIGHT.mats.push(totM);
+    const TX = 263.6, TZ = -405.2;
+    this.box(2.1, 7.6, .5, '#2d3136', TX, 3.8, TZ, { solid: true });
+    for (const sd of [1, -1]) { const p = new THREE.Mesh(new THREE.PlaneGeometry(1.85, 7.2), totM); p.position.set(TX, 3.85, TZ + sd * .26); p.rotation.y = sd > 0 ? 0 : Math.PI; this.scene.add(p); }
+    this.label(258, -373, '⛽ Kükürtlü Petrol', '#d7263d');
   }
   private label(x: number, z: number, t: string, c: string) {
     this.box(.1, 2, .1, '#666', x + 2.2, 1, z, { solid: true });

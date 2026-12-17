@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import geo from './geo.json';
 import type { World } from './world';
+import { STATION, inRect } from './places';
 
 type P2 = [number, number];
 interface GeoRoad { w: number; k: string; n?: string; p: P2[] }
@@ -72,7 +73,7 @@ export function updateTrafficLights(time: number) {
 export function streetFurniture(w: World) {
   const scene = w.scene;
   // sokak lambaları (instanced)
-  const L = GEO.lamps ?? [];
+  const L = (GEO.lamps ?? []).filter(([x, z]) => !inRect(STATION, x, z, 2));
   if (L.length) {
     const poleG = new THREE.CylinderGeometry(.07, .1, 5.2, 6); poleG.translate(0, 2.6, 0);
     const armG = new THREE.BoxGeometry(1.3, .08, .08); armG.translate(-.6, 5.1, 0);
@@ -128,13 +129,12 @@ export function buildCity(w: World, rand: () => number) {
   for (const r of GEO.roads) {
     ribbon(asphalt, r.p, r.w / 2); ROAD_HW.push(r.w / 2);
     if (r.w >= 8) ribbon(walk, r.p, r.w / 2 + 2.2);
-    if (r.w >= 10) ribbon(line, r.p, .12);
   }
   const mk = (arr: number[], color: string, y: number, off: number) => {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(fixWinding(arr), 3)); g.computeVertexNormals();
     const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color, roughness: .9, polygonOffset: true, polygonOffsetFactor: off, polygonOffsetUnits: off * 2 })); m.position.y = y; m.receiveShadow = true; scene.add(m); return m;
   };
-  mk(walk, '#d9d4cb', .02, -2); mk(asphalt, '#41464c', .03, -3); mk(line, '#f2efe4', .04, -4);
+  mk(walk, '#d9d4cb', .02, -2); mk(asphalt, '#41464c', .03, -3); if (line.length) mk(line, '#f2efe4', .04, -4);
   // binalar: parça başına birleştirilmiş duvar + çatı
   const winTex = tex(64, 96, g => {
     g.fillStyle = '#ffffff'; g.fillRect(0, 0, 64, 96);
@@ -148,6 +148,7 @@ export function buildCity(w: World, rand: () => number) {
   const col = new THREE.Color();
   for (const b of GEO.bld) {
     const pts = b.p; let cx = 0, cz = 0; for (const [x, z] of pts) { cx += x; cz += z; } cx /= pts.length; cz /= pts.length;
+    if (inRect(STATION, cx, cz)) continue; // Kükürtlü Petrol istasyonu buraya kuruluyor
     const key = Math.floor(cx / CH) + ',' + Math.floor(cz / CH);
     let c = chunks.get(key); if (!c) chunks.set(key, c = { wp: [], wu: [], wc: [], rp: [], rc: [] });
     const h = b.m ? 9 : b.l * 3 + .6;
@@ -181,7 +182,7 @@ export function buildCity(w: World, rand: () => number) {
     const n = Math.min(14, Math.floor((poly.maxX - poly.minX) * (poly.maxZ - poly.minZ) / 260));
     for (let i = 0; i < n; i++) { const x = poly.minX + rand() * (poly.maxX - poly.minX), z = poly.minZ + rand() * (poly.maxZ - poly.minZ); if (w.polys.inside(poly, x, z)) w.tree(x, z, .9 + rand() * .7); }
   }
-  for (const p of GEO.pois) w.landmark(p.x, p.z, 5, p.n, '#475569');
+  for (const p of GEO.pois) if (!inRect(STATION, p.x, p.z, 4)) w.landmark(p.x, p.z, 5, p.n, '#475569');
 }
 function mosque(w: World, x: number, z: number, h: number) {
   const m = new THREE.MeshStandardMaterial({ color: '#e7ebee', roughness: .6 });
@@ -212,6 +213,6 @@ export function cityMapCanvas() {
   g.lineCap = g.lineJoin = 'round';
   for (const r of GEO.roads) { g.strokeStyle = r.w >= 10 ? '#f7d36b' : '#ffffff'; g.lineWidth = r.w + 1; g.beginPath(); r.p.forEach(([x, z], i) => i ? g.lineTo(x + O, z + O) : g.moveTo(x + O, z + O)); g.stroke(); }
   g.fillStyle = '#a49d92';
-  for (const b of GEO.bld) { g.beginPath(); b.p.forEach(([x, z], i) => i ? g.lineTo(x + O, z + O) : g.moveTo(x + O, z + O)); g.closePath(); g.fill(); }
+  for (const b of GEO.bld) { if (inRect(STATION, b.p[0][0], b.p[0][1])) continue; g.beginPath(); b.p.forEach(([x, z], i) => i ? g.lineTo(x + O, z + O) : g.moveTo(x + O, z + O)); g.closePath(); g.fill(); }
   return c;
 }

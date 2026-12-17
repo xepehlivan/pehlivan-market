@@ -22,10 +22,11 @@ function emojiTexture(e: string) {
 const geo = {
   body: new THREE.CapsuleGeometry(.26, .5, 6, 14), head: new THREE.SphereGeometry(.21, 20, 16), leg: new THREE.CapsuleGeometry(.085, .42, 4, 8),
   arm: new THREE.CapsuleGeometry(.065, .4, 4, 8), cap: new THREE.CylinderGeometry(.215, .22, .12, 18), brim: new THREE.BoxGeometry(.3, .03, .18),
-  apron: new THREE.BoxGeometry(.36, .5, .05), eye: new THREE.SphereGeometry(.028, 8, 6), shadow: new THREE.CircleGeometry(.38, 20), basket: new THREE.BoxGeometry(.32, .18, .22),
+  apron: new THREE.BoxGeometry(.36, .5, .05), eye: new THREE.SphereGeometry(.028, 8, 6), shadow: new THREE.CircleGeometry(.38, 20), basket: new THREE.BoxGeometry(.32, .18, .22), cane: new THREE.CylinderGeometry(.022, .022, 1.0, 6), bag: new THREE.BoxGeometry(.26, .3, .12),
 };
 
-export interface AvatarOpts { shirt: string; cap?: string; apron?: boolean; skin?: string; name?: string; rank?: string; rankColor?: string; you?: boolean; basket?: boolean }
+export interface AvatarOpts { shirt: string; cap?: string; apron?: boolean; skin?: string; name?: string; rank?: string; rankColor?: string; you?: boolean; basket?: boolean;
+  /** başörtüsü rengi (şapka yerine) */ scarf?: string; noCap?: boolean; cane?: boolean; bag?: string; apronColor?: string; pants?: string; hair?: string }
 export class Avatar {
   group = new THREE.Group();
   private root = new THREE.Group();
@@ -33,17 +34,23 @@ export class Avatar {
   private plate: THREE.Sprite | null = null; private emote: THREE.Sprite | null = null; private emoteT = 0;
   private phase = Math.random() * 6;
   private plateKey = '';
+  /** el sallama (görev NPC'leri oyuncu yaklaşınca) */
+  waving = false;
   constructor(o: AvatarOpts) {
-    const skin = mat(o.skin ?? '#e9b48f'), shirt = mat(o.shirt), pants = mat('#2b2f36');
+    const skin = mat(o.skin ?? '#e9b48f'), shirt = mat(o.shirt), pants = mat(o.pants ?? '#2b2f36');
     const mk = (g: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number, parent: THREE.Object3D = this.root) => { const me = new THREE.Mesh(g, m); me.position.set(x, y, z); me.castShadow = true; parent.add(me); return me; };
     const limb = (x: number, y: number) => { const g = new THREE.Group(); g.position.set(x, y, 0); this.root.add(g); return g; };
     this.legL = limb(-.11, .62); this.legR = limb(.11, .62); mk(geo.leg, pants, 0, -.3, 0, this.legL); mk(geo.leg, pants, 0, -.3, 0, this.legR);
     mk(geo.body, shirt, 0, 1.0, 0);
-    if (o.apron !== false) mk(geo.apron, mat('#c8202f'), 0, .92, .22);
+    if (o.apron !== false) mk(geo.apron, mat(o.apronColor ?? '#c8202f'), 0, .92, .22);
     this.armL = limb(-.34, 1.28); this.armR = limb(.34, 1.28); mk(geo.arm, shirt, 0, -.26, 0, this.armL); mk(geo.arm, shirt, 0, -.26, 0, this.armR);
     mk(geo.head, skin, 0, 1.58, 0);
     mk(geo.eye, mat('#1b1b1b'), -.075, 1.6, .19); mk(geo.eye, mat('#1b1b1b'), .075, 1.6, .19);
-    mk(geo.cap, mat(o.cap ?? o.shirt), 0, 1.74, 0); mk(geo.brim, mat(o.cap ?? o.shirt), 0, 1.71, .2);
+    if (o.scarf) { const sc = mat(o.scarf); const h = mk(geo.head, sc, 0, 1.6, -.025); h.scale.set(1.14, 1.12, 1.1); const d = mk(geo.apron, sc, 0, 1.36, -.12); d.scale.set(1.1, .7, 1); }
+    else if (o.hair) { const h = mk(geo.head, mat(o.hair), 0, 1.63, -.03); h.scale.set(1.04, .9, 1.02); }
+    else if (!o.noCap) { mk(geo.cap, mat(o.cap ?? o.shirt), 0, 1.74, 0); mk(geo.brim, mat(o.cap ?? o.shirt), 0, 1.71, .2); }
+    if (o.cane) { const c = mk(geo.cane, mat('#6b4a2e'), 0, -.62, .1, this.armL); c.rotation.x = .1; }
+    if (o.bag) mk(geo.bag, mat(o.bag), 0, -.5, 0, this.armL);
     if (o.basket) mk(geo.basket, mat('#c8202f'), 0, -.48, .1, this.armR);
     const sh = new THREE.Mesh(geo.shadow, new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: .22, depthWrite: false }));
     sh.rotation.x = -Math.PI / 2; sh.position.y = .03; this.group.add(sh);
@@ -80,6 +87,7 @@ export class Avatar {
       this.legL.rotation.x *= .8; this.legR.rotation.x *= .8; this.armL.rotation.x *= .8; this.armR.rotation.x *= .8;
       this.phase += dt * 2; this.root.position.y = Math.sin(this.phase) * .008;
     }
+    this.armR.rotation.z += ((this.waving ? 2.5 + Math.sin(this.phase * 5) * .4 : 0) - this.armR.rotation.z) * k;
     if (this.emote) {
       this.emoteT -= dt; this.emote.position.y = 3.0 + Math.sin(this.emoteT * 4) * .05;
       this.emote.material.opacity = Math.min(1, this.emoteT);

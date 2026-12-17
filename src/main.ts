@@ -12,6 +12,8 @@ import { Vehicle, VEH_NAMES, updateVehicleBeams, type VehKind } from './vehicles
 import { missionFor, BADGES, type Mission, type Obj } from './missions';
 import { route, streetName, trafficRoads } from './route';
 import { Life } from './life';
+import { Locals } from './locals';
+import { STATION_STOP } from './places';
 import { CatQuest, VET } from './cat';
 import { NIGHT, updateTrafficLights } from './city';
 import { custOf, activeSlots, scoreToPoints, SCENARIOS, type Scenario } from './customers';
@@ -142,6 +144,18 @@ function updatePeers(dt: number) {
 }
 
 // ---------- NPC'ler ----------
+// görev / teslimat noktalarında bekleyen kişiler
+const locals = new Locals(scene, world);
+locals.addAtCurb('Ayşe Teyze', '🏠 Siparişini bekliyor', -105.2, -33, { shirt: '#7b3f61', scarf: '#e9d5ff', cane: true, bag: '#e76f51', skin: '#f1c9a5', pants: '#5b4b6b' }, '#ffb4d9');
+locals.add('Halcı Rıza Amca', '🥬 Hal esnafı', 197, -63.6, Math.PI, { shirt: '#2f855a', cap: '#5b3a1e', apron: true, apronColor: '#8b5a2b', skin: '#c98f6c' }, '#9ae6b4');
+locals.add('Toptancı Kemal Abi', '📦 Toptancı', 364.5, -360.6, Math.atan2(3.5, 5.6), { shirt: '#f08a00', cap: '#333333', skin: '#e0ac85' }, '#fbd38d');
+locals.add('Pompacı Yusuf Abi', '⛽ Pompacı', 255.5, -389, -Math.PI / 2, { shirt: '#d7263d', cap: '#d7263d', apron: true, apronColor: '#ffcf1f' }, '#ffcf1f');
+locals.add('Hasan Amca', '💧 Su bekliyor', 243.4, -376.4, Math.PI / 2, { shirt: '#5b7083', cap: '#3d3d3d', cane: true, skin: '#e9b48f' }, '#bfdbfe');
+locals.add('Veteriner Elif Hanım', '🐾 Veteriner', 195.8, 343.3, Math.atan2(-.93, -.38), { shirt: '#ffffff', noCap: true, hair: '#3b2a20', pants: '#4a6fa5' }, '#99f6e4');
+locals.add('Veznedar Selin', '🏦 Banka', 147.8, 240.5, Math.PI, { shirt: '#0b4ea2', noCap: true, hair: '#2b1d14', pants: '#1f2937' }, '#bfdbfe');
+locals.add('Kargocu Murat', '📦 Kargo', 157.8, 240.5, Math.PI, { shirt: '#e0303f', cap: '#e0303f' }, '#fecaca');
+locals.add('PTT Memuru Ahmet', '✉️ PTT', 167.8, 240.5, Math.PI, { shirt: '#f2b705', cap: '#1d2124' }, '#fde68a');
+void STATION_STOP;
 const npcs: Npc[] = [];
 const shirts = ['#3a86ff', '#ff006e', '#8338ec', '#06d6a0', '#fb8500', '#118ab2', '#e9c46a', '#6d4c41'];
 const inside: [number, number][] = [[-4, 4], [-4, -7], [0, -7], [0, 3.8], [4, 3.8], [4, -7], [-8.4, -7], [-8.4, 3]];
@@ -473,7 +487,8 @@ function objTarget(): { x: number; z: number } | null {
   return o.x !== undefined ? { x: o.x, z: o.z! } : null;
 }
 function nextObj() {
-  if (!ms) return; audio.play('step'); ms.oi++; ms.prog = 0; routeKey = '';
+  if (!ms) return;
+  { const o0 = objOf(); if (o0?.who && o0.k === 'drive') { locals.thank(o0.who); toast('😊 ' + o0.who + ': "Çok teşekkürler evladım, eline sağlık!"', 2600); } } audio.play('step'); ms.oi++; ms.prog = 0; routeKey = '';
   if (ms.oi >= ms.m.objs.length) completeMission(); else { toast('✅ Sıradaki hedef: ' + ms.m.objs[ms.oi].label, 2600); renderObj(); renderPanelSoon(); }
 }
 function spawnMissionCust(o: Obj) {
@@ -797,6 +812,7 @@ function drawMinimap() {
 
 // ---------- Ana döngü ----------
 const camLook = new THREE.Vector3(), camPos = new THREE.Vector3(0, 30, 40), ray = new THREE.Raycaster();
+let curbAt = 0;
 let lastPosAt = 0, last = performance.now(), mmT = 0, posT = 0, lastSent = '', uiT = 0, intro = 0;
 function loop(now: number) {
   const dt = Math.min(.05, (now - last) / 1000), rdt = Math.min(1, (now - last) / 1000); last = now; const time = now / 1000;
@@ -813,6 +829,7 @@ function loop(now: number) {
       const frozen = tutOpen || callOpen || (police && police.phase === 'talk');
       const res = v.drive(dt, frozen ? { gas: 0, steer: 0, hand: true } : { gas, steer: st, hand: !!keys[' '] }, world, vehicles, peds);
       if (frozen) v.v *= .8;
+      if (res.curb > 2.2 && now - curbAt > 3500) { curbAt = now; toast('🚧 Kaldırıma çıkamazsın, yolda kal!', 1500); audio.play('click'); }
       if (res.ped) crash(sp0 * 3.6, 'ped'); else if (res.hitVeh && res.impact > 1.6) crash(res.impact, 'car', res.hitVeh); else if (res.impact > 2.4) crash(res.impact, 'wall');
       P.set(v.x, 0, v.z); hero.group.rotation.y = v.h; heroSpeed = 0;
       $('spd').textContent = String(Math.round(Math.abs(v.v) * 3.6));
@@ -900,6 +917,8 @@ function loop(now: number) {
   }
   for (const [id, p] of peers) { const pz = zoneOf(p.av.group.position.x, p.av.group.position.z); p.av.group.visible = pz === zone && !vehicles.some(v => v.driver === id); }
   for (const n of npcs) n.av.tagsVisible = zoneOf(n.av.group.position.x, n.av.group.position.z) === zone;
+  locals.update(dt, P.x, P.z, !me || zone === 'out');
+  { let rw: { who: string; x: number; z: number } | null = null; if (ms) for (const o of ms.m.objs.slice(ms.oi, ms.oi + 2)) if (o.k === 'drive' && o.who && o.x !== undefined) { rw = { who: o.who, x: o.x, z: o.z! }; break; } locals.setReceiver(rw ? rw.who : null, rw?.x, rw?.z); }
   for (const c of custs.values()) c.av.tagsVisible = zoneOf(c.x, c.z) === zone;
   if (me && now - custT > 1000) { custT = now; syncCustomers(); }
   for (const [k, c] of custs) {
@@ -952,4 +971,4 @@ async function checkVersion() {
 void checkVersion(); setInterval(checkVersion, 90000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) void checkVersion(); });
 requestAnimationFrame(loop);
-(window as unknown as { __pm: unknown }).__pm = { catQ, VET,  life,  get ms() { return ms; }, startMission, missionFor, callBoss, crash, callPolice, npcs, get police() { return police; }, get tutOpen() { return tutOpen; }, setClock: (c: number | null) => { clockOverride = c; dayT = 0; }, resetCd: () => { crashCd = 0; }, addXp, spawnKid, get kid() { return kid; }, traffic, scene, get zone() { return zone; }, get fading() { return fading; }, passDoor, DOORS, nearDoor, world, players, peers, get me() { return me; }, P, vehicles, get driving() { return driving; }, custs, enterVehicle, exitVehicle, talk, drv, renderer, composer, bloomPass, get yaw() { return yaw; }, set yaw(v: number) { yaw = v; }, set pitch(v: number) { pitch = v; } };
+(window as unknown as { __pm: unknown }).__pm = { catQ, VET,  life,  get ms() { return ms; }, startMission, missionFor, callBoss, crash, callPolice, npcs, get police() { return police; }, get tutOpen() { return tutOpen; }, setClock: (c: number | null) => { clockOverride = c; dayT = 0; }, resetCd: () => { crashCd = 0; }, addXp, spawnKid, get kid() { return kid; }, traffic, scene, get zone() { return zone; }, get fading() { return fading; }, passDoor, DOORS, nearDoor, world, players, peers, get me() { return me; }, P, vehicles, get driving() { return driving; }, custs, locals, enterVehicle, exitVehicle, talk, drv, renderer, composer, bloomPass, get yaw() { return yaw; }, set yaw(v: number) { yaw = v; }, set pitch(v: number) { pitch = v; } };
