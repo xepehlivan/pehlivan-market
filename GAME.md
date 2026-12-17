@@ -1,0 +1,65 @@
+# GAME.md — Market Oyunu
+
+Bu dosya, oyun üzerinde çalışan yapay zekâ ajanı için çalışma talimatıdır. Her yeni sohbetin başında önce bunu oku.
+
+## Hedef
+- Three.js ile tarayıcıda çalışan market oyunu.
+- Hedef cihaz: Özlem'in telefonu. Telefonda akıcı çalışmak, güzel görünmekten önemlidir.
+- Oyunda 150'ye kadar yaya, minibüsler, market binası ve market içi var.
+
+## Çalışma kuralları
+1. Her değişiklikten önce son çalışan sürümü sakla (ör. `oyun_yedek_01.html`). Deneyleri ayrı kopyada yap.
+2. Aynı anda tek konu üzerinde çalış. Sıra: önce oda ve raflar, sonra kasa, sonra buzdolabı ve ürünler.
+3. Aynı hata iki kez tekrarlanırsa dur. Sorunu en küçük hâline indir, çalışan sürümü bozma, bana ne olduğunu anlat.
+4. Her değişiklikten sonra kısa rapor ver: ne değişti, neyi denedin, ne denemedin, nasıl test edebilirim.
+5. Çalıştıramadığın veya göremediğin şeyi "test edildi" diye yazma. "Test edilmedi" diye işaretle.
+6. Ücretli bir şey (servis, indirme, abonelik) gerekiyorsa önce bana sor, fiyatı söyle.
+7. Bir seferde her şeyi değiştirme. Çalışan kısımlara dokunma.
+
+## 3D modeller (GLB, GLTFLoader)
+- Dosyalar: `market_bina.glb`, `transporter_siyah.glb`, `transit_beyaz.glb`.
+- Dosyalar oyunun HTML dosyasının yanındaki `models/` klasöründe durur.
+- Her model bir kere yüklenir, gerekirse `clone` ile çoğaltılır.
+- Ölçek, yön ve konum dosyanın başında tek bir yerden ayarlanabilir olsun.
+- Model yüklenemezse eski kutu/silindir hâli yedek olarak çalışsın, oyun çökmesin.
+- Tarayıcı yerel dosyayı doğrudan açınca modeli yüklemeyebilir. Bu durumda yerel sunucu ya da GitHub Pages ile açma adımlarını yaz.
+
+## Performans sınırları
+- Aynı anda en fazla 30 yaya animasyonlu. Uzaktakiler basit hareketle ya da animasyonsuz.
+- Kamera görüş alanı dışındakiler çizilmesin.
+- Yaya sayısını 20-30'dan başlat. Kasma yoksa kademeli artır.
+- Model yüz sayısı hedefi: karakter 3.000-10.000, araç 10.000-20.000, bina 20.000-30.000 üçgen.
+- Doku en fazla 1024x1024.
+- Aynı dokuyu paylaşan karakterlerde renk çeşitliliği için 3-4 hazır varyant kullan, her yayaya ayrı materyal verme.
+
+## Market içi
+- Duvar: kırmızı fayans.
+- Zemin: açık gri/mavi karo.
+- Tavan: beyaz paneller ve floresan lambalar.
+- Raflar: kırmızı alt gövde, sarı fiyat şeritli, 3-4 katlı. Ön yüze ürün dolu doku kaplanır.
+- Kasa: kırmızı gövde, gri metal üst yüzey, yanında su bidonları.
+- Buzdolabı: yeşil çerçeveli cam kapaklı içecek dolabı.
+- Ayrıca sebze-meyve kasaları.
+- Ürünleri tek tek modelleme. Renkli küçük kutular ve fotoğraf dokusu kullan.
+- Raf, kasa gibi parçaları bir kere tanımla, `clone` ile çoğalt.
+
+## Test
+- Her adımdan sonra aynı rotayı yürü: dışarıdan başla, markete gir, rafların arasından geç, kasaya git, çık.
+- Telefonda 60 saniyelik rotada ortalama kare süresini ve en kötü takılmayı not et.
+- Bir değişiklikten önce ve sonra aynı kameradan karşılaştır.
+- Oyunu temiz bir klasörden aç, eksik dosya veya yol hatası var mı bak.
+
+## Teslim formatı
+Her cevabın başında oyunu nasıl açacağımı ve kontrolleri yaz. Sonra şunları listele: doğruladıkların, doğrulayamadıkların, bilinen hata ve sıradaki tek değişiklik.
+
+## Lisans
+Meshy ücretsiz plan modelleri CC BY 4.0 lisanslıdır. Oyunda görünür bir yerde şu satır bulunsun: "3D modeller Meshy.ai ile üretilmiştir."
+
+## Sıradaki işler (güncel tut)
+- [ ] market_bina.glb oyuna yerleştirildi
+- [ ] transporter_siyah.glb
+- [ ] transit_beyaz.glb
+- [ ] Market içi: oda ve raflar
+- [ ] Kasa, buzdolabı, sebze-meyve kasaları
+- [ ] Yayalar (önce 20-30, sonra artır)
+- [ ] Kedi ve kuş

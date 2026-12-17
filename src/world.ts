@@ -11,6 +11,14 @@ export interface MapRect { x: number; z: number; w: number; d: number; c: string
 interface Door { panels: { mesh: THREE.Object3D; closed: THREE.Vector3; open: THREE.Vector3 }[]; cx: number; cz: number; range: number; t: number; wasOpen: boolean }
 
 export const MARKET = { minX: -14, maxX: 14, minZ: -10, maxZ: 10 };
+
+/** Market binası 3D model ayarları (ölçek, yön ve konum tek yerden değiştirilebilir) */
+export const MARKET_MODEL_CONFIG = {
+  path: 'assets/market-facade.glb', // models/market_bina.glb kullanmak için public/models/ altına koyup burayı değiştir
+  scale: { x: 28 / 1.643, y: 28 / 1.643, z: 20 / 1.097 },
+  rotation: { x: 0, y: 0, z: 0 },
+  position: { x: (28 / 1.643) * 0.05, y: (28 / 1.643) * 0.951, z: 10.2 - (20 / 1.097) * 0.545 },
+};
 export const BOUNDS = { minX: -540, maxX: 540, minZ: -540, maxZ: 540 };
 export const isInsideMarket = (x: number, z: number) => x > MARKET.minX && x < MARKET.maxX && z > MARKET.minZ && z < MARKET.maxZ;
 
@@ -88,13 +96,14 @@ export class World {
   /** Meshy.ai ile üretilmiş market dış cephesi (public/assets/market-facade.glb). Yüklenene / hata olursa prosedürel bina kalır. */
   facadeLoaded = false;
   private loadMarketModel() {
-    const url = new URL('assets/market-facade.glb', document.baseURI).href;
+    const { path, scale, rotation, position } = MARKET_MODEL_CONFIG;
+    const url = new URL(path, document.baseURI).href;
     new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load(url, g => {
       const model = g.scene;
       // Model ölçüleri: ön cephe (+Z) kapısı x≈-0.05, z≈0.545; zemin kat x -0.931..0.712, z -0.552..0.545; taban y≈-0.951
-      const sx = 28 / 1.643, sz = 20 / 1.097, sy = sx;
-      model.scale.set(sx, sy, sz);
-      model.position.set(sx * 0.05, sy * 0.951, 10.2 - sz * 0.545);
+      model.scale.set(scale.x, scale.y, scale.z);
+      model.rotation.set(rotation.x, rotation.y, rotation.z);
+      model.position.set(position.x, position.y, position.z);
       model.traverse(o => {
         const m = o as THREE.Mesh;
         if (!m.isMesh) return;
