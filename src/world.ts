@@ -20,6 +20,8 @@ export const MARKET_MODEL_CONFIG = {
   rotation: { x: 0, y: 0, z: 0 },
   position: { x: (28 / 1.643) * 0.05, y: (28 / 1.643) * 0.951, z: 10.2 - (20 / 1.097) * 0.545 },
 };
+/** Ön cephe kenar kapıları (dünya x): sol köşeye yakın sol kapı, GLB'deki kapı/basamak hizasındaki sağ kapı. Ortadan giriş yok. */
+export const FRONT_DOORS = { left: -12.4, right: 11.2 };
 export const BOUNDS = { minX: -540, maxX: 540, minZ: -540, maxZ: 540 };
 export const isInsideMarket = (x: number, z: number) => x > MARKET.minX && x < MARKET.maxX && z > MARKET.minZ && z < MARKET.maxZ;
 
@@ -136,27 +138,36 @@ export class World {
       this.marketUpper.add(model);
       for (const o of this.facadeHide) o.visible = false;
       this.facadeLoaded = true;
+      this.interiorGroup.visible = this.facadeInside;
     }, undefined, err => { console.warn('[world] market modeli yüklenemedi, prosedürel bina kullanılıyor', err); });
   }
   facadeHide: THREE.Object3D[] = [];
+  /** market içi oda (zemin, tavan, duvarlar, raflar…): dışarıdayken gizlenir — GLB cephesinin sağından/solundan taşan iç mekân görünmez, çizim çağrısı azalır */
+  interiorGroup = new THREE.Group();
+  private interiorStart = -1;
+  private rearOutside: THREE.Object3D[] = [];
   private facadeInside = false;
   /** içerideyken prosedürel ön cephe duvarları görünür kalır (içeriden dışarısı görünmesin) */
   setInside(inside: boolean) {
     if (inside === this.facadeInside) return;
     this.facadeInside = inside;
     if (this.facadeLoaded) for (const o of this.facadeHide) o.visible = inside;
+    this.interiorGroup.visible = inside || !this.facadeLoaded;
   }
   /** Sağ arka giriş: sağ yan duvarda (x=14, z≈-6.5) kapı görseli + "ARKA GİRİŞ" tabelası, içeride de aynı kapı */
   private rearDoor() {
     const z = -6.5, frame = mat('#3a3f44', { roughness: .5 }), doorM = mat('#2f5d7c', { roughness: .45, metalness: .2 });
     for (const sx of [1, -1]) {
       const x = 14 + sx * .2;
+      const n0 = this.scene.children.length;
       for (const dz of [-.95, .95]) this.box(.1, 2.9, .14, frame, x, 1.45, z + dz, { cast: false });
       this.box(.1, .16, 2.04, frame, x, 2.9, z, { cast: false });
-      this.box(.05, 2.8, 1.76, doorM, x, 1.4, z, { cast: false });
-      this.box(.04, .06, .22, '#d8dde2', x + sx * .04, 1.1, z + .6, { cast: false });
+      const lf = this.box(.05, 2.8, 1.76, doorM, x, 1.4, z, { cast: false });
+      const hd = this.box(.04, .06, .22, '#d8dde2', x + sx * .04, 1.1, z + .6, { cast: false });
+      if (sx > 0) this.rearOutside.push(...this.scene.children.slice(n0));
+      void lf; void hd;
     }
-    const out = signPlane('🚪 ARKA GİRİŞ', 2.4, .5, '#c8202f', '#ffffff'); out.position.set(14.32, 3.35, z); out.rotation.y = Math.PI / 2; this.scene.add(out);
+    const out = signPlane('🚪 ARKA GİRİŞ', 2.4, .5, '#c8202f', '#ffffff'); out.position.set(14.32, 3.35, z); out.rotation.y = Math.PI / 2; this.scene.add(out); this.rearOutside.push(out);
     const inn = signPlane('🚪 ARKA ÇIKIŞ', 2.2, .46, '#3a3f44', '#ffffff'); inn.position.set(13.68, 3.3, z); inn.rotation.y = -Math.PI / 2; this.scene.add(inn);
   }
   private rand() { this.rng = (this.rng * 16807) % 2147483647; return this.rng / 2147483647; }
@@ -376,6 +387,7 @@ export class World {
 
   private market() {
     const H = 4.2, T = 0.3;
+    this.interiorStart = this.scene.children.length;
     // açık gri/mavi karo zemin (4x4 karo, ince derz)
     const floorTex = canvasTex(512, 512, (g, w) => {
       const n = 4, t = w / n;
@@ -412,12 +424,19 @@ export class World {
       for (let x = x0 + 3; x < x1; x += 3) this.facadeHide.push(this.box(.12, 2.6, .14, dark, x, 1.9, 10));
     }
     this.facadeHide.push(this.box(4, 1, T, dark, 0, 3.7, 10, { block: true }));
-    // otomatik sürgülü kapı
-    const pL = this.box(2, 3.2, .08, glass, -1, 1.6, 10.05, { cast: false }), pR = this.box(2, 3.2, .08, glass, 1, 1.6, 10.05, { cast: false }); this.facadeHide.push(pL, pR);
-    this.doors.push({ panels: [
-      { mesh: pL, closed: new THREE.Vector3(-1, 1.6, 10.05), open: new THREE.Vector3(-2.9, 1.6, 10.2) },
-      { mesh: pR, closed: new THREE.Vector3(1, 1.6, 10.05), open: new THREE.Vector3(2.9, 1.6, 10.2) }], cx: 0, cz: 10, range: 4.2, t: 0, wasOpen: false });
-    this.box(2.8, .1, 1.2, mat('#1e2226', { roughness: .2 }), 0, .05, 10.8, { cast: false });
+    // ön giriş ortadan kaldırıldı: orta bölüm sabit vitrin camı. Girişler kenarlarda: sol kapı (x≈-12.4) ve sağ kapı (x≈11.2, GLB'deki kapı + basamaklar)
+    const mid = this.box(4, 3.2, .08, glass, 0, 1.6, 10.02, { cast: false }); this.facadeHide.push(mid);
+    this.facadeHide.push(this.box(.12, 3.2, .14, dark, 0, 1.6, 10));
+    this.facadeHide.push(this.box(4, .6, T, dark, 0, .3, 10, { block: true }));
+    // kenar kapıları (içeriden görünür cam kapı + kırmızı çerçeve); dışarıdan GLB cephesi görünür
+    const dglass = new THREE.MeshPhysicalMaterial({ color: '#bfe0f2', roughness: .05, metalness: .1, transparent: true, opacity: .55, depthWrite: false });
+    for (const [dx, nm] of [[FRONT_DOORS.left, 'SOL GİRİŞ'], [FRONT_DOORS.right, 'SAĞ GİRİŞ']] as const) {
+      for (const sx of [-1, 1]) this.facadeHide.push(this.box(.1, 3.2, .12, '#c8202f', dx + sx * 1.0, 1.6, 10.02));
+      this.facadeHide.push(this.box(2.1, .12, .12, '#c8202f', dx, 3.2, 10.02));
+      const lf = this.box(1.9, 3.0, .06, dglass, dx, 1.5, 10.0, { cast: false }); lf.renderOrder = 2; this.facadeHide.push(lf);
+      this.facadeHide.push(this.box(.04, .5, .05, '#d8dde2', dx + .7, 1.4, 9.95, { cast: false }));
+      const sg = signPlane('🚪 ' + nm, 1.8, .4, '#c8202f', '#ffffff'); sg.position.set(dx, 3.55, 9.8); sg.rotation.y = Math.PI; this.facadeHide.push(sg); this.scene.add(sg);
+    }
     // iç duvarlar: depo (x 6..14, z -10..-3) ve ofis (x 9..14, z -3..2)
     const iw = mat('#e9e6df'); const ih = 3;
     W(T, 7, 6, -6.5, iw, ih); W(1, T, 6.5, -3, iw, ih); W(5, T, 11.5, -3, iw, ih);
@@ -466,9 +485,13 @@ export class World {
     const tg = mergeGeometries(tubes); if (tg) this.scene.add(new THREE.Mesh(tg, tubeM));
     this.interior();
     this.interiorWalls(H);
+    // iç mekânı tek gruba topla (dışarıdaki arka kapı görseli + tabelası hariç)
+    this.scene.add(this.interiorGroup);
+    for (const c of this.scene.children.slice(this.interiorStart, -1)) if (!this.rearOutside.includes(c)) this.interiorGroup.add(c);
+    this.interiorGroup.visible = !this.facadeLoaded;
   }
 
-  /** Market içi duvarlar: kırmızı fayans kaplama (ince paneller, tek paylaşılan doku/materyal; çarpışma değişmez) */
+  /** Market içi duvarlar: açık krem boyalı duvar; kırmızı fayans yalnızca şarküteri dolabının arkasında (sağ duvar, z 4.3..7.7). İnce paneller; çarpışma değişmez */
   private interiorWalls(H: number) {
     const tile = canvasTex(512, 512, (g, w) => {
       const n = 8, t = w / n;
@@ -486,9 +509,10 @@ export class World {
     });
     tile.wrapS = tile.wrapT = THREE.RepeatWrapping;
     const m = new THREE.MeshStandardMaterial({ map: tile, roughness: .32, metalness: .04 });
-    const panel = (w: number, h: number, x: number, y: number, z: number, ry: number) => {
-      const t = tile.clone(); t.repeat.set(w / 2, h / 2); t.needsUpdate = true;
-      const pm = m.clone(); pm.map = t;
+    const cream = new THREE.MeshStandardMaterial({ color: '#f3ecdf', roughness: .9 });
+    const panel = (w: number, h: number, x: number, y: number, z: number, ry: number, red = false) => {
+      let pm = cream;
+      if (red) { const t = tile.clone(); t.repeat.set(w / 2, h / 2); t.needsUpdate = true; pm = m.clone(); pm.map = t; }
       const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), pm); p.position.set(x, y, z); p.rotation.y = ry; p.receiveShadow = true; this.scene.add(p);
     };
     const e = .17; // duvar iç yüzünden içeri
@@ -497,7 +521,9 @@ export class World {
     // sol duvar (x=-14)
     panel(20, H, -14 + e, H / 2, 0, Math.PI / 2);
     // sağ duvar (x=14): arka kapı (z -7.5..-5.5) hariç; kapı çerçevesi/kanadı görünür kalır
-    panel(12.4, H, 14 - e, H / 2, -10 + 6.2, -Math.PI / 2); panel(15.4, H, 14 - e, H / 2, -5.4 + 7.7, -Math.PI / 2);
+    panel(12.4, H, 14 - e, H / 2, -10 + 6.2, -Math.PI / 2);
+    // sağ duvar ön bölümü: şarküteri dolabı (z 4.5..7.5) arkası kırmızı fayans, kalanı krem
+    panel(9.7, H, 14 - e, H / 2, -5.4 + 4.85, -Math.PI / 2); panel(3.4, H, 14 - e, H / 2, 6, -Math.PI / 2, true); panel(2.3, H, 14 - e, H / 2, 7.7 + 1.15, -Math.PI / 2);
     for (const [z0, z1] of [[-7.6, -5.4]]) panel(z1 - z0, H - 3.0, 14 - e, 3.0 + (H - 3.0) / 2, (z0 + z1) / 2, -Math.PI / 2);
     // ön cephe iç yüzü: vitrin üstü bant ve kapı üstü
     for (const [x0, x1] of [[-14, -2], [2, 14]]) panel(x1 - x0, 1, (x0 + x1) / 2, 3.7, 10 - e, Math.PI);
@@ -657,11 +683,12 @@ export class World {
     for (const [w, h, x, y] of [[.06, 3.2, -2.05, 1.6], [.06, 3.2, 2.05, 1.6], [4.1, .12, 0, 3.2]] as const) this.facadeHide.push(this.box(w, h, .1, '#c8202f', x, y, 10.1));
     for (const x of [-12.6, -4.2]) this.facadeHide.push(this.box(.9, .6, .35, '#e9ecee', x, 2.9, 10.35));
     this.box(1.3, .85, .7, '#f6f7f8', 4.3, .43, 10.75, { solid: true });
-    const um = new THREE.Mesh(new THREE.ConeGeometry(1.9, .8, 8, 1, true), mat('#d81e2c', { side: THREE.DoubleSide })); um.position.set(-9.5, 2.6, 11.2); this.scene.add(um);
-    this.box(.06, 2.6, .06, '#ddd', -9.5, 1.3, 11.2);
-    this.box(2.2, .7, .8, '#8b5a2b', -12.6, .35, 10.75, { solid: true });
-    for (let k = 0; k < 6; k++) this.box(.55, .25, .3, ['#f27d16', '#e8442f', '#9bc23b', '#ffcf1f'][k % 4], -13.3 + (k % 3) * .7, .82, 10.6 + Math.floor(k / 3) * .35);
-    const aw = this.box(2.6, .08, 1.1, '#2f855a', -12.6, 2.2, 10.9); aw.rotation.x = .25;
+    // manav tezgâhı ve şemsiye sol kapının (x≈-12.4) önünden ortaya kaydırıldı
+    const um = new THREE.Mesh(new THREE.ConeGeometry(1.9, .8, 8, 1, true), mat('#d81e2c', { side: THREE.DoubleSide })); um.position.set(-5.6, 2.6, 11.2); this.scene.add(um);
+    this.box(.06, 2.6, .06, '#ddd', -5.6, 1.3, 11.2);
+    this.box(2.2, .7, .8, '#8b5a2b', -8.7, .35, 10.75, { solid: true });
+    for (let k = 0; k < 6; k++) this.box(.55, .25, .3, ['#f27d16', '#e8442f', '#9bc23b', '#ffcf1f'][k % 4], -9.4 + (k % 3) * .7, .82, 10.6 + Math.floor(k / 3) * .35);
+    const aw = this.box(2.6, .08, 1.1, '#2f855a', -8.7, 2.2, 10.9); aw.rotation.x = .25;
     // dış klima ve konteyner
     this.box(1.4, .95, .6, '#d8dce0', -10.5, .5, 10.5, { solid: true });
     this.box(1.6, 1.2, 1.1, '#2d6a3e', -19.5, .6, 12.2, { solid: true, map: '#2d6a3e' });

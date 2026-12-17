@@ -4,7 +4,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { World, isInsideMarket, mat } from './world';
+import { World, isInsideMarket, mat, FRONT_DOORS } from './world';
 import { Avatar, Npc } from './avatar';
 import { Net, localPlayers, type PosMsg, type PresenceMeta, type NetMode, type ConnState } from './net';
 import { Audio } from './audio';
@@ -168,7 +168,9 @@ const zoneOf = (x: number, z: number): Zone => isInsideMarket(x, z) ? 'in' : 'ou
 let zone: Zone = 'out', fading = false, snapCam = true, doorCd = 0;
 interface Door { name: string; auto: boolean; out: { x: number; z: number }; inn: { x: number; z: number }; toIn: { x: number; z: number; ry: number; yaw: number }; toOut: { x: number; z: number; ry: number; yaw: number }; w: number }
 const DOORS: Door[] = [
-  { name: 'Ön kapı', auto: true, out: { x: 0, z: 10.9 }, inn: { x: 0, z: 9.1 }, toIn: { x: 0, z: 7.2, ry: Math.PI, yaw: 0 }, toOut: { x: 0, z: 14, ry: 0, yaw: Math.PI }, w: 1.8 },
+  // ön giriş kenarlarda: sol kapı ve sağ kapı (ortadan giriş yok)
+  { name: 'Sol kapı', auto: true, out: { x: FRONT_DOORS.left, z: 10.9 }, inn: { x: FRONT_DOORS.left, z: 9.1 }, toIn: { x: FRONT_DOORS.left, z: 7.6, ry: Math.PI, yaw: 0 }, toOut: { x: FRONT_DOORS.left, z: 13.6, ry: 0, yaw: Math.PI }, w: 1.1 },
+  { name: 'Sağ kapı', auto: true, out: { x: FRONT_DOORS.right, z: 10.9 }, inn: { x: FRONT_DOORS.right, z: 9.1 }, toIn: { x: FRONT_DOORS.right, z: 7.6, ry: Math.PI, yaw: 0 }, toOut: { x: FRONT_DOORS.right, z: 13.6, ry: 0, yaw: Math.PI }, w: 1.1 },
   { name: 'Depo kapısı', auto: false, out: { x: 11.5, z: -10.8 }, inn: { x: 11.5, z: -9.4 }, toIn: { x: 11.5, z: -7.2, ry: 0, yaw: Math.PI }, toOut: { x: 11.5, z: -13.6, ry: Math.PI, yaw: 0 }, w: 1.4 },
   { name: 'Arka giriş', auto: false, out: { x: 15.1, z: -6.5 }, inn: { x: 12.9, z: -6.5 }, toIn: { x: 11.6, z: -6.5, ry: -Math.PI / 2, yaw: Math.PI / 2 }, toOut: { x: 16.2, z: -6.5, ry: Math.PI / 2, yaw: -Math.PI / 2 }, w: 1.2 },
 ];
@@ -916,10 +918,10 @@ function loop(now: number) {
     v.sync();
   }
   for (const [id, p] of peers) { const pz = zoneOf(p.av.group.position.x, p.av.group.position.z); p.av.group.visible = pz === zone && !vehicles.some(v => v.driver === id); }
-  for (const n of npcs) n.av.tagsVisible = zoneOf(n.av.group.position.x, n.av.group.position.z) === zone;
+  for (const n of npcs) { const nz = zoneOf(n.av.group.position.x, n.av.group.position.z); n.av.tagsVisible = nz === zone; n.av.group.visible = !(zone === 'out' && nz === 'in' && world.facadeLoaded); }
   locals.update(dt, P.x, P.z, !me || zone === 'out');
   { let rw: { who: string; x: number; z: number } | null = null; if (ms) for (const o of ms.m.objs.slice(ms.oi, ms.oi + 2)) if (o.k === 'drive' && o.who && o.x !== undefined) { rw = { who: o.who, x: o.x, z: o.z! }; break; } locals.setReceiver(rw ? rw.who : null, rw?.x, rw?.z); }
-  for (const c of custs.values()) c.av.tagsVisible = zoneOf(c.x, c.z) === zone;
+  for (const c of custs.values()) { const cz = zoneOf(c.x, c.z); c.av.tagsVisible = cz === zone; c.av.group.visible = !(zone === 'out' && cz === 'in' && world.facadeLoaded); }
   if (me && now - custT > 1000) { custT = now; syncCustomers(); }
   for (const [k, c] of custs) {
     c.t += dt;

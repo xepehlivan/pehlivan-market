@@ -33,7 +33,9 @@ Bu dosya, oyun üzerinde çalışan yapay zekâ ajanı için çalışma talimat�
 - Aynı dokuyu paylaşan karakterlerde renk çeşitliliği için 3-4 hazır varyant kullan, her yayaya ayrı materyal verme.
 
 ## Market içi
-- Duvar: kırmızı fayans.
+- Duvar: açık krem boyalı duvar; kırmızı fayans yalnızca şarküterinin arkasında.
+- Ön giriş: ortada kapı yok; kenarlarda iki kapı (solda bir, sağda bir — sağ kapı GLB cephesindeki kapı/basamak hizasında). Yönlendirme en yakın kapıyı gösterir.
+- Marketin sağ tarafı dışarıdan sadece kaldırım: dışarıdayken iç mekân (duvar, tavan, zemin, raflar) gizlenir; GLB cephesinin sağına/soluna iç duvar veya raf taşmaz.
 - Zemin: açık gri/mavi karo.
 - Tavan: beyaz paneller ve floresan lambalar.
 - Raflar: kırmızı alt gövde, sarı fiyat şeritli, 3-4 katlı. Ön yüze ürün dolu doku kaplanır.
