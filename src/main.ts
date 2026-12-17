@@ -593,7 +593,7 @@ function updateTraffic(dt: number) {
     a.v.x = x + fz * a.off * -1; a.v.z = z + fx * a.off; let dh = Math.atan2(fx, fz) - a.v.h; dh = Math.atan2(Math.sin(dh), Math.cos(dh)); a.v.h += dh * Math.min(1, dt * 5); a.v.sync();
   }
 }
-const life = new Life(world, scene, vehicles, news, k => audio.play(k as 'horn'), isTouch); life.cam = camera;
+const life = new Life(world, scene, vehicles, news, k => audio.play(k as 'horn'), isTouch);
 const catQ = new CatQuest({
   life, scene, P, heroYaw: () => hero.group.rotation.y, driving: () => driving, zone: () => zone, me: () => me, money, setMoney: v => { if (me) { me.taskCounts.money = v; renderHud(); } },
   addXp: (d, w, id) => addXp(d, w, id), toast: (t, ms, big) => toast(t, ms, big), sfx: k => audio.play(k as 'crash'), confetti: n => confetti(n),
