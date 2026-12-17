@@ -134,6 +134,19 @@ export class World {
     this.facadeInside = inside;
     if (this.facadeLoaded) for (const o of this.facadeHide) o.visible = inside;
   }
+  /** Sağ arka giriş: sağ yan duvarda (x=14, z≈-6.5) kapı görseli + "ARKA GİRİŞ" tabelası, içeride de aynı kapı */
+  private rearDoor() {
+    const z = -6.5, frame = mat('#3a3f44', { roughness: .5 }), doorM = mat('#2f5d7c', { roughness: .45, metalness: .2 });
+    for (const sx of [1, -1]) {
+      const x = 14 + sx * .2;
+      for (const dz of [-.95, .95]) this.box(.1, 2.9, .14, frame, x, 1.45, z + dz, { cast: false });
+      this.box(.1, .16, 2.04, frame, x, 2.9, z, { cast: false });
+      this.box(.05, 2.8, 1.76, doorM, x, 1.4, z, { cast: false });
+      this.box(.04, .06, .22, '#d8dde2', x + sx * .04, 1.1, z + .6, { cast: false });
+    }
+    const out = signPlane('🚪 ARKA GİRİŞ', 2.4, .5, '#c8202f', '#ffffff'); out.position.set(14.32, 3.35, z); out.rotation.y = Math.PI / 2; this.scene.add(out);
+    const inn = signPlane('🚪 ARKA ÇIKIŞ', 2.2, .46, '#3a3f44', '#ffffff'); inn.position.set(13.68, 3.3, z); inn.rotation.y = -Math.PI / 2; this.scene.add(inn);
+  }
   private rand() { this.rng = (this.rng * 16807) % 2147483647; return this.rng / 2147483647; }
 
   box(w: number, h: number, d: number, m: THREE.Material | string, x: number, y: number, z: number, opt: { solid?: boolean; block?: boolean; parent?: THREE.Object3D; map?: string; cast?: boolean } = {}) {
@@ -362,7 +375,11 @@ export class World {
     // kapı boşluklarını fiziksel olarak kapat (geçiş kapı tetikleyicisiyle olur)
     this.colliders.push({ minX: -2, maxX: 2, minZ: 9.9, maxZ: 10.1 }, { minX: 10, maxX: 13, minZ: -10.1, maxZ: -9.9 });
     // dış duvarlar
-    W(24, T, -2, -10); W(1, T, 13.5, -10); W(T, 20, -14, 0); W(T, 20, 14, 0);
+    W(24, T, -2, -10); W(1, T, 13.5, -10); W(T, 20, -14, 0);
+    // sağ yan duvar (x=14): görünmez bırakıldı — Meshy modelinin sağ yanı açık, duvar önünü kapatan düz gri bir levha gibi duruyordu.
+    // Çarpışma kalır; içeri geçiş sağ arka kapı tetikleyicisiyle olur.
+    this.colliders.push({ minX: 14 - T / 2, maxX: 14 + T / 2, minZ: -10, maxZ: 10 });
+    this.rearDoor();
     // yükleme rampası kepengi (x 10..13)
     const dock = this.box(3, 3.2, .12, mat('#9aa3ab', { metalness: .4, roughness: .45 }), 11.5, 1.6, -10);
     this.box(3, 1, T, wall, 11.5, 3.7, -10, { block: true });

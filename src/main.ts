@@ -156,6 +156,7 @@ interface Door { name: string; auto: boolean; out: { x: number; z: number }; inn
 const DOORS: Door[] = [
   { name: 'Ön kapı', auto: true, out: { x: 0, z: 10.9 }, inn: { x: 0, z: 9.1 }, toIn: { x: 0, z: 7.2, ry: Math.PI, yaw: 0 }, toOut: { x: 0, z: 14, ry: 0, yaw: Math.PI }, w: 1.8 },
   { name: 'Depo kapısı', auto: false, out: { x: 11.5, z: -10.8 }, inn: { x: 11.5, z: -9.4 }, toIn: { x: 11.5, z: -7.2, ry: 0, yaw: Math.PI }, toOut: { x: 11.5, z: -13.6, ry: Math.PI, yaw: 0 }, w: 1.4 },
+  { name: 'Arka giriş', auto: false, out: { x: 15.1, z: -6.5 }, inn: { x: 12.9, z: -6.5 }, toIn: { x: 11.6, z: -6.5, ry: -Math.PI / 2, yaw: Math.PI / 2 }, toOut: { x: 16.2, z: -6.5, ry: Math.PI / 2, yaw: -Math.PI / 2 }, w: 1.2 },
 ];
 function nearDoor(r = 1.7): { d: Door; dist: number } | null {
   let best: { d: Door; dist: number } | null = null;
