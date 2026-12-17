@@ -4,6 +4,7 @@ import { buildCity, PolyGrid, NIGHT, streetFurniture } from './city';
 import { buildCityDetails } from './citydetail';
 import { STATION } from './places';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
 export interface AABB { minX: number; maxX: number; minZ: number; maxZ: number }
@@ -375,9 +376,14 @@ export class World {
 
   private market() {
     const H = 4.2, T = 0.3;
-    const floorTex = canvasTex(256, 256, (g, w) => {
-      g.fillStyle = '#e7e9ec'; g.fillRect(0, 0, w, w); g.fillStyle = '#eff1f4'; g.fillRect(3, 3, w / 2 - 6, w / 2 - 6); g.fillRect(w / 2 + 3, w / 2 + 3, w / 2 - 6, w / 2 - 6);
-      g.strokeStyle = '#b9bfc5'; g.lineWidth = 3; g.strokeRect(0, 0, w / 2, w / 2); g.strokeRect(w / 2, w / 2, w / 2, w / 2);
+    // açık gri/mavi karo zemin (4x4 karo, ince derz)
+    const floorTex = canvasTex(512, 512, (g, w) => {
+      const n = 4, t = w / n;
+      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+        const k = (i * 7 + j * 3) % 5; g.fillStyle = ['#d6dee6', '#dbe3ea', '#d2dbe4', '#dde4ea', '#d8e0e8'][k]; g.fillRect(i * t, j * t, t, t);
+        g.fillStyle = 'rgba(255,255,255,.22)'; g.fillRect(i * t + 6, j * t + 6, t - 12, t * .18);
+      }
+      g.strokeStyle = '#aab6c2'; g.lineWidth = 4; for (let i = 0; i <= n; i++) { g.beginPath(); g.moveTo(i * t, 0); g.lineTo(i * t, w); g.stroke(); g.beginPath(); g.moveTo(0, i * t); g.lineTo(w, i * t); g.stroke(); }
     }, 14, 10);
     this.plane(28, 20, new THREE.MeshStandardMaterial({ map: floorTex, roughness: .18, metalness: .08, envMapIntensity: 1.15 }), 0, 0.02, 0);
     this.mapRects.push({ x: 0, z: 0, w: 28, d: 20, c: '#e9e4da' });
@@ -444,36 +450,145 @@ export class World {
     const fl = new THREE.Mesh(new THREE.PlaneGeometry(3, 2, 10, 4), new THREE.MeshStandardMaterial({ map: flag, roughness: .55, side: THREE.DoubleSide })); fl.position.set(11, H + 11.6, 10.3); up.add(fl); this.flagMesh = fl;
     this.box(.08, 4, .08, '#ccc', 9.45, H + 11, 10.3, { parent: up });
     // tavan LED panelleri (içeriden görünür)
-    const led = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.45, 1.48, 1.55), toneMapped: false });
-    for (let x = -10; x <= 10; x += 5) for (let z = -7; z <= 7; z += 4.5) { const l = new THREE.Mesh(new THREE.PlaneGeometry(1.6, .6), led); l.rotation.x = Math.PI / 2; l.position.set(x, H - .02, z); this.scene.add(l); }
+    // tavan: beyaz paneller + floresan lamba armatürleri (tek doku, 2 çizim çağrısı)
+    const ceilTex = canvasTex(512, 512, (g, w) => {
+      g.fillStyle = '#c9ced3'; g.fillRect(0, 0, w, w);
+      for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { g.fillStyle = (i + j) % 2 ? '#f4f5f6' : '#eef0f2'; g.fillRect(i * 128 + 4, j * 128 + 4, 120, 120); g.fillStyle = 'rgba(0,0,0,.035)'; for (let k = 0; k < 40; k++) g.fillRect(i * 128 + 8 + (k * 37) % 110, j * 128 + 8 + (k * 53) % 110, 2, 2); }
+    }, 12, 9);
+    const ceil = new THREE.Mesh(new THREE.PlaneGeometry(28, 20), new THREE.MeshBasicMaterial({ map: ceilTex, color: new THREE.Color(1.25, 1.25, 1.25) })); ceil.rotation.x = Math.PI / 2; ceil.position.set(0, H - .01, 0); this.scene.add(ceil);
+    const tubeTex = canvasTex(128, 64, (g, w, h) => {
+      g.fillStyle = '#b8bfc6'; g.fillRect(0, 0, w, h); g.fillStyle = '#e3e7ea'; g.fillRect(3, 3, w - 6, h - 6);
+      for (const y of [12, 36]) { g.fillStyle = '#ffffff'; g.beginPath(); g.roundRect(8, y, w - 16, 16, 8); g.fill(); }
+    });
+    const tubeM = new THREE.MeshBasicMaterial({ map: tubeTex, color: new THREE.Color(1.35, 1.37, 1.42), toneMapped: false });
+    const tubes: THREE.BufferGeometry[] = [];
+    for (const x of [-10, -5, 0, 5, 10]) for (const z of [-6.5, -2, 2.5, 7]) { const q = new THREE.PlaneGeometry(2.4, .5); q.rotateX(Math.PI / 2); q.translate(x, H - .05, z); tubes.push(q); const f = new THREE.BoxGeometry(2.5, .08, .6); f.translate(x, H - .04, z); tubes.push(f); }
+    const tg = mergeGeometries(tubes); if (tg) this.scene.add(new THREE.Mesh(tg, tubeM));
     this.interior();
+    this.interiorWalls(H);
+  }
+
+  /** Market içi duvarlar: kırmızı fayans kaplama (ince paneller, tek paylaşılan doku/materyal; çarpışma değişmez) */
+  private interiorWalls(H: number) {
+    const tile = canvasTex(512, 512, (g, w) => {
+      const n = 8, t = w / n;
+      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+        const k = (i * 5 + j * 3) % 4; g.fillStyle = ['#c8202f', '#cc2433', '#c31d2c', '#cf2736'][k]; g.fillRect(i * t + 3, j * t + 3, t - 6, t - 6);
+        const gr = g.createLinearGradient(i * t, j * t, i * t + t, j * t + t); gr.addColorStop(0, 'rgba(255,255,255,.16)'); gr.addColorStop(.5, 'rgba(255,255,255,0)'); gr.addColorStop(1, 'rgba(0,0,0,.08)');
+        g.fillStyle = gr; g.fillRect(i * t + 3, j * t + 3, t - 6, t - 6);
+      }
+      g.fillStyle = '#f1d9d4'; g.fillRect(0, 0, w, w); // derz (fayanslar üstüne çizilir)
+      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+        const k = (i * 5 + j * 3) % 4; g.fillStyle = ['#c8202f', '#cc2433', '#c31d2c', '#cf2736'][k]; g.fillRect(i * t + 3, j * t + 3, t - 6, t - 6);
+        const gr = g.createLinearGradient(i * t, j * t, i * t + t, j * t + t); gr.addColorStop(0, 'rgba(255,255,255,.16)'); gr.addColorStop(.5, 'rgba(255,255,255,0)'); gr.addColorStop(1, 'rgba(0,0,0,.08)');
+        g.fillStyle = gr; g.fillRect(i * t + 3, j * t + 3, t - 6, t - 6);
+      }
+    });
+    tile.wrapS = tile.wrapT = THREE.RepeatWrapping;
+    const m = new THREE.MeshStandardMaterial({ map: tile, roughness: .32, metalness: .04 });
+    const panel = (w: number, h: number, x: number, y: number, z: number, ry: number) => {
+      const t = tile.clone(); t.repeat.set(w / 2, h / 2); t.needsUpdate = true;
+      const pm = m.clone(); pm.map = t;
+      const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), pm); p.position.set(x, y, z); p.rotation.y = ry; p.receiveShadow = true; this.scene.add(p);
+    };
+    const e = .17; // duvar iç yüzünden içeri
+    // arka duvar (z=-10), yükleme kepengi (x 10..13) hariç
+    panel(24, H, -2, H / 2, -10 + e, 0); panel(1, H, 13.5, H / 2, -10 + e, 0); panel(3, H - 3.2, 11.5, 3.2 + (H - 3.2) / 2, -10 + e, 0);
+    // sol duvar (x=-14)
+    panel(20, H, -14 + e, H / 2, 0, Math.PI / 2);
+    // sağ duvar (x=14): arka kapı (z -7.5..-5.5) hariç; kapı çerçevesi/kanadı görünür kalır
+    panel(12.4, H, 14 - e, H / 2, -10 + 6.2, -Math.PI / 2); panel(15.4, H, 14 - e, H / 2, -5.4 + 7.7, -Math.PI / 2);
+    for (const [z0, z1] of [[-7.6, -5.4]]) panel(z1 - z0, H - 3.0, 14 - e, 3.0 + (H - 3.0) / 2, (z0 + z1) / 2, -Math.PI / 2);
+    // ön cephe iç yüzü: vitrin üstü bant ve kapı üstü
+    for (const [x0, x1] of [[-14, -2], [2, 14]]) panel(x1 - x0, 1, (x0 + x1) / 2, 3.7, 10 - e, Math.PI);
+    panel(4, 1, 0, 3.7, 10 - e, Math.PI);
+    // iç bölmeler: depo ve ofis duvarları (iki yüz)
+    const ih = 3, iw: [number, number, number, number][] = [[.3, 7, 6, -6.5], [1, .3, 6.5, -3], [5, .3, 11.5, -3], [.3, 1.5, 9, -2.25], [.3, 2, 9, 1], [5, .3, 11.5, 2]];
+    for (const [w, d, x, z] of iw) {
+      if (w > d) { panel(w, ih, x, ih / 2, z + d / 2 + .01, 0); panel(w, ih, x, ih / 2, z - d / 2 - .01, Math.PI); }
+      else { panel(d, ih, x + w / 2 + .01, ih / 2, z, Math.PI / 2); panel(d, ih, x - w / 2 - .01, ih / 2, z, -Math.PI / 2); }
+    }
+  }
+
+  /** Gondol raf şablonu: 1 m genişlik, 8 m uzunluk, 4 kat. Gövde tek birleşik geometri, ürün yüzleri tek doku. */
+  private shelfTemplate(): THREE.Group {
+    const g = new THREE.Group();
+    const parts: THREE.BufferGeometry[] = [];
+    const add = (w: number, h: number, d: number, x: number, y: number, z: number, c: string) => { const b = new THREE.BoxGeometry(w, h, d); b.translate(x, y, z); const col = new THREE.Color(c); const n = b.attributes.position.count; const arr = new Float32Array(n * 3); for (let i = 0; i < n; i++) { arr[i * 3] = col.r; arr[i * 3 + 1] = col.g; arr[i * 3 + 2] = col.b; } b.setAttribute('color', new THREE.BufferAttribute(arr, 3)); parts.push(b); };
+    const R = '#c8202f', RD = '#a3161f', Y = '#ffcf1f';
+    add(.2, 1.95, 8, 0, .98, 0, R);            // orta sırt
+    add(1, .16, 8.04, 0, .08, 0, RD);          // alt baza
+    add(.98, 1.95, .06, 0, .98, -4, R); add(.98, 1.95, .06, 0, .98, 4, R); // uç paneller
+    add(.9, .06, 8, 0, 1.97, 0, R);            // üst kapak
+    const tiers = [.22, .66, 1.1, 1.54];
+    for (const y of tiers) {
+      add(.96, .04, 8, 0, y, 0, '#e8e2d8');
+      for (const sd of [-1, 1]) { add(.03, .08, 8, sd * .485, y + .01, 0, Y); }
+    }
+    const body = mergeGeometries(parts)!; const bm = new THREE.Mesh(body, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .55 })); bm.castShadow = true; bm.receiveShadow = true; g.add(bm);
+    // ürün dolu raf yüzü dokusu: 4 kat, her katta renkli paketler/kutular/şişeler (ürünler tek tek modellenmez)
+    const face = canvasTex(1024, 256, (gc, w, h) => {
+      let sd = 7; const r = () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647; };
+      const pal = ['#e63946', '#f4a261', '#2a9d8f', '#264653', '#e9c46a', '#8338ec', '#ff006e', '#3a86ff', '#fb8500', '#06d6a0', '#f8f9fa', '#6d4c41', '#43aa8b', '#f94144'];
+      gc.fillStyle = '#8e1620'; gc.fillRect(0, 0, w, h);
+      const rows = 4, rh = h / rows;
+      for (let t = 0; t < rows; t++) {
+        const y0 = t * rh; gc.fillStyle = '#5e0d14'; gc.fillRect(0, y0, w, rh);
+        let x = 4;
+        while (x < w - 8) {
+          const kind = r(), c = pal[(r() * pal.length) | 0];
+          if (kind < .45) { // kutu
+            const bw = 22 + r() * 16, bh = rh * (.55 + r() * .3); gc.fillStyle = c; gc.fillRect(x, y0 + rh - 8 - bh, bw, bh);
+            gc.fillStyle = 'rgba(255,255,255,.75)'; gc.fillRect(x + 3, y0 + rh - 8 - bh * .62, bw - 6, bh * .22);
+            gc.fillStyle = 'rgba(0,0,0,.18)'; gc.fillRect(x + bw - 4, y0 + rh - 8 - bh, 4, bh); x += bw + 3;
+          } else if (kind < .75) { // şişe
+            const bw = 14 + r() * 6, bh = rh * (.62 + r() * .25); gc.fillStyle = c; gc.beginPath(); gc.roundRect(x, y0 + rh - 8 - bh, bw, bh, 5); gc.fill();
+            gc.fillStyle = '#f1f1f1'; gc.fillRect(x + bw * .3, y0 + rh - 12 - bh, bw * .4, 6); gc.fillStyle = 'rgba(255,255,255,.85)'; gc.fillRect(x + 2, y0 + rh - 8 - bh * .55, bw - 4, bh * .25); x += bw + 3;
+          } else { // paket / poşet
+            const bw = 26 + r() * 12, bh = rh * (.5 + r() * .25); gc.fillStyle = c; gc.beginPath(); gc.roundRect(x, y0 + rh - 8 - bh, bw, bh, 8); gc.fill();
+            gc.fillStyle = 'rgba(255,230,120,.9)'; gc.beginPath(); gc.arc(x + bw / 2, y0 + rh - 8 - bh / 2, bh * .2, 0, 7); gc.fill(); x += bw + 3;
+          }
+        }
+        gc.fillStyle = '#ffcf1f'; gc.fillRect(0, y0 + rh - 8, w, 8); // raf ön kenarı / fiyat şeridi
+        gc.fillStyle = '#c8202f'; for (let k = 0; k < w; k += 64) gc.fillRect(k + 10, y0 + rh - 6, 26, 4);
+      }
+    });
+    face.wrapS = THREE.RepeatWrapping; face.repeat.set(4, 1);
+    const fm = new THREE.MeshStandardMaterial({ map: face, roughness: .6 });
+    // her katın ön yüzü: iki tarafta, kat yüksekliği kadar
+    const faces: THREE.BufferGeometry[] = [];
+    for (let k = 0; k < 4; k++) {
+      const y0 = tiers[k] + .02, y1 = k < 3 ? tiers[k + 1] - .005 : 1.94;
+      const v1 = 1 - k / 4, v0 = 1 - (k + 1) / 4;
+      for (const sd of [-1, 1]) {
+        const q = new THREE.PlaneGeometry(7.9, y1 - y0); const uv = q.attributes.uv as THREE.BufferAttribute;
+        for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) > .5 ? v1 : v0);
+        if (sd > 0) q.rotateY(Math.PI / 2); else q.rotateY(-Math.PI / 2);
+        q.translate(sd * .3, (y0 + y1) / 2, 0); faces.push(q);
+      }
+    }
+    const fg = mergeGeometries(faces)!; g.add(new THREE.Mesh(fg, fm));
+    // birkaç renkli küçük kutu (üst kat önünde, derinlik hissi)
+    const bx: THREE.BufferGeometry[] = [], cols = ['#ffb703', '#219ebc', '#e63946', '#8ac926', '#f72585'];
+    for (const sd of [-1, 1]) for (let i = 0; i < 6; i++) { const b = new THREE.BoxGeometry(.16, .2, .22); b.translate(sd * .36, tiers[3] + .12, -3.3 + i * 1.3); const c = new THREE.Color(cols[(i + (sd > 0 ? 2 : 0)) % cols.length]); const n = b.attributes.position.count, arr = new Float32Array(n * 3); for (let q = 0; q < n; q++) { arr[q * 3] = c.r; arr[q * 3 + 1] = c.g; arr[q * 3 + 2] = c.b; } b.setAttribute('color', new THREE.BufferAttribute(arr, 3)); bx.push(b); }
+    g.add(new THREE.Mesh(mergeGeometries(bx)!, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .5 })));
+    return g;
   }
 
   private interior() {
     const white = mat('#f7f7f5'), red = mat('#c8202f'), yel = mat('#ffcf1f');
     const pal = ['#e63946', '#f4a261', '#2a9d8f', '#264653', '#e9c46a', '#8338ec', '#ff006e', '#3a86ff', '#fb8500', '#06d6a0', '#ffffff', '#6d4c41'];
     const o = new THREE.Object3D(), col = new THREE.Color();
-    const prods = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), mat('#ffffff', { roughness: .5 }), 2400); prods.castShadow = true; let k = 0;
-    const tiers = [.3, .75, 1.2, 1.65];
+    // ===== raflar: tek şablon (kırmızı gövde + 4 kat, sarı fiyat şeritleri, ürün dolu canvas dokusu) → clone ile çoğaltılır =====
+    const tpl = this.shelfTemplate();
     for (const gx of [-6, -2, 2]) {
-      this.box(.2, 1.95, 8, white, gx, .98, -2, { map: '#cfd6dc' });
+      const shelf = tpl.clone(); shelf.position.set(gx, 0, -2); this.scene.add(shelf);
       this.colliders.push({ minX: gx - .5, maxX: gx + .5, minZ: -6.05, maxZ: 2.05 });
-      this.box(1, .14, 8.04, red, gx, .07, -2);
-      for (const z of [-6, 2]) this.box(.98, 1.95, .06, white, gx, .98, z);
       for (let bz = -5.3; bz <= 1.3; bz += 1.3) this.box(.7, .4, .8, '#c89d66', gx, 2.15, bz);
       const signM = signPlane(gx === -6 ? 'ATIŞTIRMALIK' : gx === -2 ? 'GIDA · MAKARNA' : 'DETERJAN · KİŞİSEL', 3, .45, '#c8202f', '#ffffff');
       signM.position.set(gx, 2.9, 2.1); this.scene.add(signM);
-      for (const y of tiers) for (const sd of [-1, 1]) {
-        this.box(.95, .04, 8, white, gx, y, -2, { cast: false });
-        this.box(.03, .07, 8, (y * 10 | 0) % 2 ? yel : red, gx + sd * .48, y + .01, -2, { cast: false });
-        for (let i = 0; i < 28; i++) {
-          if (this.rand() < .06 || k >= 2400) continue;
-          const h = .18 + this.rand() * .2; o.position.set(gx + sd * .28, y + .02 + h / 2, -5.85 + i * .28); o.scale.set(.32, h, .22); o.updateMatrix();
-          prods.setMatrixAt(k, o.matrix); prods.setColorAt(k, col.set(pal[(this.rand() * pal.length) | 0])); k++;
-        }
-      }
     }
-    prods.count = k; this.scene.add(prods);
+    void red; void yel; void white;
     // soğuk dolaplar (arka duvar)
     for (let i = 0; i < 7; i++) {
       const x = -11.8 + i * 2.4, cl = i % 2 ? '#c8202f' : '#189c4b';

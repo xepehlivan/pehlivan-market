@@ -56,10 +56,10 @@ Her cevabın başında oyunu nasıl açacağımı ve kontrolleri yaz. Sonra şun
 Meshy ücretsiz plan modelleri CC BY 4.0 lisanslıdır. Oyunda görünür bir yerde şu satır bulunsun: "3D modeller Meshy.ai ile üretilmiştir."
 
 ## Sıradaki işler (güncel tut)
-- [ ] market_bina.glb oyuna yerleştirildi
-- [ ] transporter_siyah.glb
-- [ ] transit_beyaz.glb
-- [ ] Market içi: oda ve raflar
+- [x] market_bina.glb oyuna yerleştirildi
+- [x] transporter_siyah.glb
+- [x] transit_beyaz.glb
+- [x] Market içi: oda ve raflar
 - [ ] Kasa, buzdolabı, sebze-meyve kasaları
 - [ ] Yayalar (önce 20-30, sonra artır)
 - [ ] Kedi ve kuş

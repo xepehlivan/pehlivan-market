@@ -216,7 +216,8 @@ export function buildCityDetails(w: World) {
           const fu0 = (v % 2) * .5, fv0 = Math.floor(v / 2) * .5;
           fronts.quad(P(t0, .02, .07), P(t1, .02, .07), P(t1, 2.6, .07), P(t0, 2.6, .07), '#ffffff', fu0, 1 - fv0 - .5, fu0 + .5, 1 - fv0);
           const su0 = (si % COLS) / COLS, sv1 = 1 - Math.floor(si / COLS) / ROWS, sv0 = sv1 - 1 / ROWS;
-          signs.quad(P(t0 - .1, 2.66, .16), P(t1 + .1, 2.66, .16), P(t1 + .1, 3.28, .16), P(t0 - .1, 3.28, .16), '#ffffff', su0, sv0, su0 + 1 / COLS, sv1);
+          // sokaktan bakınca +u izleyicinin sağıdır; doku u'su ters bağlanmıştı → tabelalar yatay aynalı görünüyordu. u ters çevrilerek düzeltildi.
+          signs.quad(P(t0 - .1, 2.66, .16), P(t1 + .1, 2.66, .16), P(t1 + .1, 3.28, .16), P(t0 - .1, 3.28, .16), '#ffffff', su0 + 1 / COLS, sv0, su0, sv1);
           const col = SHOPS[si][1], len = Math.max(1, (t1 - t0) * 1.2);
           awn.quad(P(t0 + .15, 2.58, .12), P(t1 - .15, 2.58, .12), P(t1 - .15, 2.12, 1.3), P(t0 + .15, 2.12, 1.3), col, 0, 1, len, 0);
           awn.quad(P(t0 + .15, 2.12, 1.3), P(t1 - .15, 2.12, 1.3), P(t1 - .15, 1.86, 1.3), P(t0 + .15, 1.86, 1.3), col, 0, 1, len, .2);
