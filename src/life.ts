@@ -3,12 +3,18 @@ import * as THREE from 'three';
 import { GEO } from './city';
 import { Vehicle, type VehKind } from './vehicles';
 import type { World } from './world';
+import { loadPedModel, F, WALK_N, RUN_N, type PedModel } from './pedmodel';
 
 const R = (a: number, b: number) => a + Math.random() * (b - a), pick = <T,>(a: T[]): T => a[Math.floor(Math.random() * a.length)];
 const SHIRTS = ['#3a86ff', '#ff006e', '#8338ec', '#06d6a0', '#fb8500', '#118ab2', '#e9c46a', '#6d4c41', '#ef476f', '#f8f9fa', '#2a9d8f', '#e76f51', '#9b5de5', '#fee440'];
 const PANTS = ['#2b2f36', '#3d405b', '#1d3557', '#6b705c', '#5f4b3a', '#4a4e69', '#264653'];
 const SKINS = ['#c98f6c', '#f1c9a5', '#e9b48f', '#a8714f', '#8d5a3b'];
-const HAIRS = ['#2b1d14', '#4a3222', '#111111', '#7a5230', '#d9d9d9', '#b08040'];
+const HAIRS = ['#2b1d14', '#4a3222', '#111111', '#7a5230', '#3a2a1e', '#b08040', '#5a3a28', '#1e1a18'];
+// Meshy karakteri için doğal kıyafet paletleri: [üst, alt, deri/ayakkabı]
+const OUTFITS: [string, string, string][] = [
+  ['#2f4f7f', '#3b4a63', '#5a3b26'], ['#9b2c2c', '#2f3237', '#2a211c'], ['#4f7a3a', '#8a7a5a', '#6b4a2e'], ['#c9a227', '#283a5a', '#7a5534'],
+  ['#e8e4da', '#44608a', '#6a4528'], ['#6b2e48', '#1f2328', '#3a2a22'], ['#2a8a86', '#c2ad86', '#5b3d27'], ['#6f747c', '#262a30', '#1f1f22'],
+  ['#8e7cc3', '#4a5f86', '#4a3426'], ['#d9772b', '#5a5f3a', '#5a3b22'], ['#1f2a44', '#7d6e5a', '#3d2b1f'], ['#b5651d', '#3a3f47', '#2d2620']];
 const CHAT = ['Günaydın!', 'Ekmek kaldı mı?', 'Merhaba!', 'Hayırlı işler!', 'Bugün hava çok güzel', 'Nasılsın?', 'Afiyet olsun!', 'Çok yoruldum!', 'Pehlivan Market\'e uğrayalım', 'Hoş geldin!', 'Aaa, çok güzel!', 'Çay içelim mi?', 'Selim nerede?', 'Pazara gidiyorum'];
 const GREET = ['Merhaba!', 'Selam!', 'Hayırlı işler!', 'Günaydın!', 'Kolay gelsin!'];
 const SCARE = ['Aman!', 'Hoppala!', 'Yavaş!', 'Korna mı o?', 'Ay!'];
@@ -23,6 +29,7 @@ interface Ped {
   wp: [number, number][]; wi: number; die: boolean; set: string; expire: number;
   phase: number; fall: number; hop: number; hx: number; hz: number; wave: number; wait: number; dodge: number; sayCd: number; greetCd: number;
   distracted: boolean; face: number; gest: number; lean: number; acc: string; px: number; pz: number; fast: boolean;
+  lth: THREE.Color; bw: number; hatOn: boolean;
 }
 interface Rd { w: number; n?: string; p: [number, number][]; len: number[]; off: number }
 const roads: Rd[] = GEO.roads.filter(r => r.p.length >= 2 && r.w >= 2).map(r => ({ w: r.w, n: r.n, p: r.p as [number, number][], len: r.p.slice(1).map((q, i) => Math.hypot(q[0] - r.p[i][0], q[1] - r.p[i][1])), off: r.w >= 8 ? r.w / 2 + 1.1 : r.w >= 6 ? r.w / 2 + .8 : .4 }));
@@ -90,7 +97,11 @@ export class Life {
     for (let i = 0; i < 8; i++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ depthTest: false, transparent: true })); s.visible = false; s.renderOrder = 22; scene.add(s); this.bubs.push({ s, who: null, t: 0 }); }
     this.ball = new THREE.Mesh(new THREE.SphereGeometry(.22, 10, 8), new THREE.MeshStandardMaterial({ color: '#f8fafc' })); this.ball.visible = false; scene.add(this.ball);
     this.buildStatic(); this.buildPigeons(); this.buildCats();
+    loadPedModel(MAXP).then(m => { this.model = m; for (const l of m.lods) this.group.add(l.mesh); console.info('[life] yaya modeli hazır:', m.lods.map(l => l.tris).join('/'), 'üçgen'); })
+      .catch(e => console.warn('[life] yaya modeli yüklenemedi, basit yayalar kalıyor', e));
   }
+  /** Meshy yaya modeli (yüklenene kadar null => kapsül yayalar) */
+  model: PedModel | null = null; cam: THREE.Camera | null = null; private frus = new THREE.Frustum(); private sph = new THREE.Sphere(); private pm = new THREE.Matrix4();
   // ---------- statik dekor: bank, durak, pazar tezgâhları ----------
   private buildStatic() {
     const sc = this.scene, bm = new THREE.MeshStandardMaterial({ color: '#7a5230', roughness: .8 }), bm2 = new THREE.MeshStandardMaterial({ color: '#3f6b4a', roughness: .8 });
@@ -140,10 +151,11 @@ export class Life {
   // ---------- yaya oluşturma ----------
   private mk(kind: string): Ped {
     const kid = kind === 'kid', old = kind === 'elder';
-    const p: Ped = { x: 0, z: 0, yaw: R(0, 6.28), s: kid ? .62 : old ? .95 : R(.94, 1.06), speed: kid ? R(1.5, 2.1) : old ? R(.7, .95) : kind === 'jogger' ? R(3, 3.6) : R(1.2, 1.7), kind, mode: 'road', shirt: new THREE.Color(pick(SHIRTS)), pants: new THREE.Color(pick(PANTS)), skin: new THREE.Color(pick(SKINS)), hair: new THREE.Color(old ? '#dcdcdc' : pick(HAIRS)), bagC: new THREE.Color(pick(SHIRTS)),
+    const o = pick(OUTFITS);
+    const p: Ped = { lth: new THREE.Color(o[2]), bw: kid ? R(.95, 1.05) : old ? R(.95, 1.12) : R(.9, 1.12), hatOn: old ? Math.random() < .6 : kind === 'sweeper' || Math.random() < .12, x: 0, z: 0, yaw: R(0, 6.28), s: kid ? R(.6, .7) : old ? R(.88, .95) : R(.9, 1.08), speed: kid ? R(1.5, 2.1) : old ? R(.7, .95) : kind === 'jogger' ? R(3, 3.6) : R(1.2, 1.7), kind, mode: 'road', shirt: new THREE.Color(Math.random() < .8 ? o[0] : pick(SHIRTS)), pants: new THREE.Color(Math.random() < .85 ? o[1] : pick(PANTS)), skin: new THREE.Color(pick(SKINS)), hair: new THREE.Color(old ? '#dcdcdc' : pick(HAIRS)), bagC: new THREE.Color(pick(SHIRTS)),
       ri: 0, seg: 0, t: 0, dir: 1, side: Math.random() < .5 ? 1 : -1, off: 0, wp: [], wi: 0, die: false, set: '', expire: 0, phase: R(0, 6), fall: 0, hop: 0, hx: 0, hz: 0, wave: 0, wait: 0, dodge: 0, sayCd: R(3, 12), greetCd: 0,
       distracted: kind === 'phone' || kid, face: 0, gest: R(0, 6), lean: old ? .14 : 0, acc: kind === 'elder' ? 'cane' : kind === 'shopper' ? 'bags' : kind === 'dogwalker' ? 'dog' : kind === 'simit' ? 'tray' : kind === 'sweeper' ? 'broom' : kind === 'phone' ? 'phone' : 'none', px: 0, pz: 0, fast: false };
-    if (kind === 'sweeper') { p.shirt.set('#f97316'); p.speed = .5; } if (kind === 'simit') { p.shirt.set('#fafafa'); p.speed = .6; } if (kind === 'jogger') p.shirt.set(pick(['#22d3ee', '#a3e635', '#fb7185']));
+    if (kind === 'sweeper') { p.shirt.set('#f97316'); p.pants.set('#1f3a5f'); p.hair.set('#f97316'); p.speed = .5; } if (kind === 'simit') { p.shirt.set('#fafafa'); p.speed = .6; } if (kind === 'jogger') p.shirt.set(pick(['#22d3ee', '#a3e635', '#fb7185']));
     return p;
   }
   private randKind() {
@@ -357,31 +369,70 @@ export class Life {
   }
   private writeMatrices(_dt: number, time: number) {
     const P = this.parts, n = this.peds.length, root = _m; let bi = 0; const col = new THREE.Color();
+    const M = this.model; const cnt = [0, 0];
+    if (M && this.cam) { this.cam.updateMatrixWorld(); this.pm.multiplyMatrices(this.cam.projectionMatrix, this.cam.matrixWorldInverse); this.frus.setFromProjectionMatrix(this.pm); }
+    const cx = this.cam ? this.cam.position.x : this.px, cz = this.cam ? this.cam.position.z : this.pz, LOD_D = 26;
+    // model ölçüleri (yoksa kapsül yaya ölçüleri)
+    const hr = M ? M.handR : null, hl = M ? M.handL : null;
     for (let i = 0; i < n; i++) {
       const p = this.peds[i]; let lay = 0, y = 0, sitY = 0, ax = 0, bx = 0, la = 0, lb = 0, lean = p.lean;
       const moving = p.mode === 'road' || p.mode === 'wp'; const sp = moving && p.wait <= 0 ? p.speed : 0;
       if (p.fall > 0) { const t = p.fall; lay = t > 2.2 ? -1.5 * (2.6 - t) / .4 : t > .5 ? -1.5 : -1.5 * t / .5; y = .2 * Math.min(1, lay / -1.5); }
       else if (p.hop > 0) { y = Math.sin(p.hop / .55 * Math.PI) * .7; la = Math.sin(p.phase) * .8; lb = -la; ax = -1.2; bx = -1.2; }
-      else if (p.mode === 'sit') { sitY = -.18; la = lb = -1.45; }
+      else if (p.mode === 'sit') { sitY = M ? 0 : -.18; la = lb = -1.45; }
       else if (sp > .2) { const a = Math.min(1, sp / 2.2) * .75; const s = Math.sin(p.phase); la = s * a; lb = -s * a; ax = -s * a * .9; bx = s * a * .9; y = Math.abs(Math.cos(p.phase)) * .04 * Math.min(1, sp / 2); if (p.kind === 'jogger') lean = .2; }
       else { ax = Math.sin(p.gest * 1.5) * .05; }
       if (p.mode === 'stand' && p.set.startsWith('chat') ) { ax = -.9 + Math.sin(p.gest * 3) * .4; bx = Math.sin(p.gest * 2.1) * .2; }
       if (p.acc === 'phone' && p.fall <= 0) bx = -2.1; if (p.acc === 'cane' && p.fall <= 0) bx = -.3; if (p.acc === 'tray' || p.acc === 'broom') { ax = Math.min(ax, -.5); }
       if (p.wave > 0 && p.fall <= 0) { bx = -2.9 + Math.sin(time * 12) * .35; }
       if (p.kind === 'kid' && p.mode === 'stand' && p.set === 'chat') ax = -1;
+      if (M && sp > .2) y *= .3; // modelin kendi yürüyüşünde kalça zaten iner-kalkar
       // kök matrisi
-      _e.set(lay + lean, p.yaw, 0); _q.setFromEuler(_e); _p.set(p.x, y + sitY * p.s, p.z); _s.set(p.s, p.s, p.s); root.compose(_p, _q, _s); const r = root;
-      this.put(P.body, i, r, 0, 1.0, 0); this.put(P.head, i, r, 0, 1.58, 0); this.put(P.legL, i, r, -.11, .62, 0, la); this.put(P.legR, i, r, .11, .62, 0, lb); this.put(P.armL, i, r, -.34, 1.28, 0, ax); this.put(P.armR, i, r, .34, 1.28, 0, bx); this.put(P.hat, i, r, 0, 1.73, 0, 0, 1, p.kind === 'elder' ? .5 : 1, 1);
+      _e.set(lay + lean, p.yaw, 0); _q.setFromEuler(_e); _p.set(p.x, y + sitY * p.s, p.z); _s.set(p.s * (M ? p.bw : 1), p.s, p.s * (M ? p.bw : 1)); root.compose(_p, _q, _s); const r = root;
+      if (M) {
+        // görünürlük + LOD
+        let vis = true; if (this.cam) { this.sph.center.set(p.x, .9 * p.s, p.z); this.sph.radius = 1.4; vis = this.frus.intersectsSphere(this.sph); }
+        if (vis) {
+          const L = Math.hypot(p.x - cx, p.z - cz) < LOD_D ? 0 : 1, lod = M.lods[L], k = cnt[L]++;
+          let fa: number = F.idle, fb: number = F.idle, bl = 0;
+          if (p.fall > 0) { /* ayakta poz + devrilme */ }
+          else if (p.hop > 0) { const t = (((p.phase / 6.2832) % 1) + 1) % 1 * RUN_N, i0 = Math.floor(t); fa = F.run + i0; fb = F.run + (i0 + 1) % RUN_N; bl = t - i0; }
+          else if (p.mode === 'sit') fa = fb = F.sit;
+          else if (sp > .2) { const run = p.kind === 'jogger' || sp > 2.4 || (p.kind === 'kid' && sp > 1.9), N = run ? RUN_N : WALK_N, base = run ? F.run : F.walk; const t = (((p.phase / 6.2832) % 1) + 1) % 1 * N, i0 = Math.floor(t); fa = base + i0; fb = base + (i0 + 1) % N; bl = t - i0; }
+          else if (p.wave > 0) { fa = F.waveA; fb = F.waveB; bl = .5 + .5 * Math.sin(time * 12); }
+          else if (p.acc === 'phone') fa = fb = F.phone;
+          else if (p.mode === 'stand' && p.set.startsWith('chat')) { fa = F.idle; fb = F.talk; bl = .5 + .5 * Math.sin(p.gest * 2.2 + i); }
+          else { fa = F.idle; fb = F.talk; bl = Math.max(0, Math.sin(p.gest * .7 + i)) * .15; }
+          lod.mesh.setMatrixAt(k, r); lod.anim.setXYZ(k, fa, fb, bl);
+          lod.shirt.setXYZ(k, p.shirt.r, p.shirt.g, p.shirt.b); lod.pants.setXYZ(k, p.pants.r, p.pants.g, p.pants.b); lod.leather.setXYZ(k, p.lth.r, p.lth.g, p.lth.b); lod.hair.setXYZ(k, p.hair.r, p.hair.g, p.hair.b);
+        }
+        P.hat.setMatrixAt(i, p.hatOn ? this.hatMat(r, p) : _zero);
+      } else {
+        this.put(P.body, i, r, 0, 1.0, 0); this.put(P.head, i, r, 0, 1.58, 0); this.put(P.legL, i, r, -.11, .62, 0, la); this.put(P.legR, i, r, .11, .62, 0, lb); this.put(P.armL, i, r, -.34, 1.28, 0, ax); this.put(P.armR, i, r, .34, 1.28, 0, bx); this.put(P.hat, i, r, 0, 1.73, 0, 0, 1, p.kind === 'elder' ? .5 : 1, 1);
+      }
       // gölge (dönmez)
       _q.identity(); _p.set(p.x, .05, p.z); _s.set(p.s, 1, p.s); _t.compose(_p, _q, _s); P.shadow.setMatrixAt(i, _t);
-      // aksesuarlar
-      P.cane.setMatrixAt(i, p.acc === 'cane' ? this.mat(r, .36, .42, .16) : _zero); P.tray.setMatrixAt(i, p.acc === 'tray' ? this.mat(r, 0, 2.0, 0) : _zero); P.pile.setMatrixAt(i, p.acc === 'tray' ? this.mat(r, 0, 2.1, 0) : _zero);
-      if (p.acc === 'bags') { this.put(P.bag, bi, r, .42, .55, .05); col.copy(p.bagC); P.bag.setColorAt(bi, col); bi++; this.put(P.bag, bi, r, -.42, .55, .05); P.bag.setColorAt(bi, col.offsetHSL(.3, 0, 0)); bi++; }
-      if (p.acc === 'broom') { this.put(P.broomH, i, r, .38, .7, .35, -.45); this.put(P.broomB, i, r, .38, .06, .62); } else { P.broomH.setMatrixAt(i, _zero); P.broomB.setMatrixAt(i, _zero); }
+      // aksesuarlar (modelde ellerin gerçek yerine göre)
+      const sitting = p.mode === 'sit';
+      const cxR = hr ? hr.x : .36, czR = hr ? hr.z + .1 : .16, hy = hr ? hr.y : .97;
+      P.cane.setMatrixAt(i, p.acc === 'cane' ? this.mat(r, cxR * 1.05, hy - .45, czR + .08) : _zero);
+      P.tray.setMatrixAt(i, p.acc === 'tray' ? this.mat(r, 0, M ? 1.8 : 2.0, 0) : _zero); P.pile.setMatrixAt(i, p.acc === 'tray' ? this.mat(r, 0, M ? 1.9 : 2.1, 0) : _zero);
+      if (p.acc === 'bags' && !sitting) { this.put(P.bag, bi, r, hr ? hr.x * 1.08 : .42, hr ? hr.y - .2 : .55, hr ? hr.z + .03 : .05); col.copy(p.bagC); P.bag.setColorAt(bi, col); bi++; this.put(P.bag, bi, r, hl ? hl.x * 1.08 : -.42, hl ? hl.y - .2 : .55, hl ? hl.z + .03 : .05); P.bag.setColorAt(bi, col.offsetHSL(.3, 0, 0)); bi++; }
+      if (p.acc === 'broom') { this.put(P.broomH, i, r, cxR, .7, .35, -.45); this.put(P.broomB, i, r, cxR, .06, .62); } else { P.broomH.setMatrixAt(i, _zero); P.broomB.setMatrixAt(i, _zero); }
       if (p.acc === 'dog') { const bob = Math.sin(p.phase * 2) * .03, fx = Math.sin(p.yaw), fz = Math.cos(p.yaw); _q.setFromAxisAngle(_p.set(0, 1, 0), p.yaw); _p.set(p.x + fx * 1.3 + fz * .45, .3 + bob, p.z + fz * 1.3 - fx * .45); _s.set(1, 1, 1); _t.compose(_p, _q, _s); P.dogB.setMatrixAt(i, _t); _p.set(p.x + fx * 1.62 + fz * .45, .42 + bob, p.z + fz * 1.62 - fx * .45); _t.compose(_p, _q, _s); P.dogH.setMatrixAt(i, _t); } else { P.dogB.setMatrixAt(i, _zero); P.dogH.setMatrixAt(i, _zero); }
-      P.body.setColorAt(i, p.shirt); P.armL.setColorAt(i, p.shirt); P.armR.setColorAt(i, p.shirt); P.head.setColorAt(i, p.skin); P.legL.setColorAt(i, p.pants); P.legR.setColorAt(i, p.pants); P.hat.setColorAt(i, p.hair);
+      if (!M) { P.body.setColorAt(i, p.shirt); P.armL.setColorAt(i, p.shirt); P.armR.setColorAt(i, p.shirt); P.head.setColorAt(i, p.skin); P.legL.setColorAt(i, p.pants); P.legR.setColorAt(i, p.pants); }
+      P.hat.setColorAt(i, M && p.kind !== 'sweeper' && p.kind !== 'elder' ? col.copy(p.shirt).offsetHSL(0, -.1, -.1) : p.kind === 'elder' && M ? col.set(p.hatOn && (i & 1) ? '#7a5a8a' : '#4a4038') : p.hair);
     }
-    for (const k in P) { const m = P[k]; m.count = k === 'bag' ? bi : n; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
+    const BODY = ['body', 'head', 'legL', 'legR', 'armL', 'armR'];
+    for (const k in P) { const m = P[k]; m.count = k === 'bag' ? bi : M && BODY.includes(k) ? 0 : n; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
+    if (M) M.lods.forEach((l, j) => { l.mesh.count = cnt[j]; l.mesh.visible = cnt[j] > 0; l.mesh.instanceMatrix.needsUpdate = true; for (const a of [l.anim, l.shirt, l.pants, l.leather, l.hair]) a.needsUpdate = true; });
+    this.lastCounts = cnt;
+  }
+  lastCounts = [0, 0];
+  /** şapka/başörtüsü: modelin başına oturur */
+  private hatMat(r: THREE.Matrix4, p: Ped) {
+    const M = this.model!; const elder = p.kind === 'elder';
+    _q2.identity(); _l.compose(_p.set(0, M.headY + (elder ? .25 : .27), .01), _q2, _s.set(elder ? 1.3 : 1.22, elder ? .95 : .7, elder ? 1.3 : 1.22)); return _t.multiplyMatrices(r, _l);
   }
   private mat(r: THREE.Matrix4, x: number, y: number, z: number) { _l.makeTranslation(x, y, z); return _t.multiplyMatrices(r, _l); }
 }
