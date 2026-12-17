@@ -325,5 +325,15 @@ export function buildCityDetails(w: World) {
     const dur = canvasTex(64, 64, c => { c.fillStyle = '#16a34a'; c.beginPath(); c.arc(32, 32, 31, 0, 7); c.fill(); c.fillStyle = '#fff'; c.font = '900 34px system-ui'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('D', 32, 34); });
     const dm = sg.mesh(new THREE.MeshStandardMaterial({ map: dur, side: THREE.DoubleSide, transparent: true, alphaTest: .3 })); if (dm) scene.add(dm);
   }
+  // çarpışma: ağaç gövdesi, bank, çöp kutusu, baba, durak arka camı/direkleri (yayayken oyuncuyu durdurur)
+  for (const [x, z, sc] of trees) w.addProp(x, z, .22 * sc);
+  for (const [x, z, ry] of benches) { const c = Math.abs(Math.cos(ry)), sn = Math.abs(Math.sin(ry)); w.addProp(x, z, .9 * c + .25 * sn, .9 * sn + .25 * c); }
+  for (const [x, z] of bins) w.addProp(x, z, .3);
+  for (const [x, z] of bolls) w.addProp(x, z, .13);
+  for (const [x, z, ry] of shelters) {
+    const ux = Math.cos(ry), uz = -Math.sin(ry), nx = -uz, nz = ux, c = Math.abs(ux), sn = Math.abs(uz);
+    const bx = x + nx * -.75, bz = z + nz * -.75; w.addProp(bx, bz, 1.7 * c + .06 * sn, 1.7 * sn + .06 * c);
+    w.addProp(x + ux * 1.95 + nx * .4, z + uz * 1.95 + nz * .4, .1);
+  }
   console.info('[city] detay: dükkân', shopN, 'balkon', balcN, 'yaya geçidi', zebraN, 'ağaç', trees.length, 'bank', benches.length, 'çöp', bins.length, 'baba', bolls.length, 'durak', shelters.length, 'çatı tankı', tanks.length);
 }

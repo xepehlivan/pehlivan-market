@@ -66,6 +66,13 @@ function signPlane(text: string, w: number, h: number, bg: string, fg: string, s
 export class World {
   scene = new THREE.Scene();
   colliders: AABB[] = [];
+  /** küçük dış mekân donatıları (ağaç, bank, çöp kutusu, baba, lamba direği): 8 m'lik ızgarada; yalnızca yayayken oyuncuyu durdurur (araç çarpışması değişmez) */
+  props: AABB[] = [];
+  private propGrid = new Map<number, AABB[]>();
+  addProp(x: number, z: number, hx: number, hz = hx) {
+    const c = { minX: x - hx, maxX: x + hx, minZ: z - hz, maxZ: z + hz }; this.props.push(c);
+    const key = (Math.floor(x / 8) + 512) * 1024 + Math.floor(z / 8) + 512; let l = this.propGrid.get(key); if (!l) this.propGrid.set(key, l = []); l.push(c);
+  }
   polys = new PolyGrid();
   blockers: THREE.Object3D[] = [];
   mapRects: MapRect[] = [];
@@ -669,6 +676,8 @@ export class World {
     this.box(1.2, .15, 1, '#b07a3c', 9.6, .08, -8.6);
     // müşteri sepetleri
     for (let i = 0; i < 3; i++) this.box(.5, .3, .35, '#c8202f', 4 + i * .55, .15, 8.9);
+    this.colliders.push({ minX: 3.7, maxX: 5.4, minZ: 8.7, maxZ: 9.1 }); // müşteri sepetleri
+    this.colliders.push({ minX: 9.0, maxX: 10.2, minZ: -9.1, maxZ: -8.1 }); // depo paleti
   }
 
   private exterior() {
@@ -685,7 +694,7 @@ export class World {
     this.box(1.3, .85, .7, '#f6f7f8', 4.3, .43, 10.75, { solid: true });
     // manav tezgâhı ve şemsiye sol kapının (x≈-12.4) önünden ortaya kaydırıldı
     const um = new THREE.Mesh(new THREE.ConeGeometry(1.9, .8, 8, 1, true), mat('#d81e2c', { side: THREE.DoubleSide })); um.position.set(-5.6, 2.6, 11.2); this.scene.add(um);
-    this.box(.06, 2.6, .06, '#ddd', -5.6, 1.3, 11.2);
+    this.box(.06, 2.6, .06, '#ddd', -5.6, 1.3, 11.2); this.addProp(-5.6, 11.2, .1);
     this.box(2.2, .7, .8, '#8b5a2b', -8.7, .35, 10.75, { solid: true });
     for (let k = 0; k < 6; k++) this.box(.55, .25, .3, ['#f27d16', '#e8442f', '#9bc23b', '#ffcf1f'][k % 4], -9.4 + (k % 3) * .7, .82, 10.6 + Math.floor(k / 3) * .35);
     const aw = this.box(2.6, .08, 1.1, '#2f855a', -8.7, 2.2, 10.9); aw.rotation.x = .25;
@@ -901,6 +910,7 @@ export class World {
   }
 
   blocked(x: number, z: number, r = 0.35) {
+    const pq = { x, z }; this.propPush(pq, r); if (Math.abs(pq.x - x) + Math.abs(pq.z - z) > 1e-4) return true;
     if (this.colliders.some(c => x + r > c.minX && x - r < c.maxX && z + r > c.minZ && z - r < c.maxZ)) return true;
     const q = { x, z }; const pu = this.polys.push(q, r); return Math.abs(pu.x) + Math.abs(pu.z) > 1e-4;
   }
@@ -912,7 +922,22 @@ export class World {
   }
   // dairesel oyuncu - AABB çözümlemesi
   collide(p: { x: number; z: number }, r = 0.35) {
-    return this.push(p, r);
+    const o = this.push(p, r); this.propPush(p, r); return o;
+  }
+  /** donatı çarpışması (ızgaradan yalnızca yakındaki hücreler) */
+  propPush(p: { x: number; z: number }, r = 0.35) {
+    const ci = Math.floor(p.x / 8), cj = Math.floor(p.z / 8);
+    for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) {
+      const l = this.propGrid.get((i + 512) * 1024 + j + 512); if (!l) continue;
+      for (const c of l) {
+        const nx = Math.max(c.minX, Math.min(p.x, c.maxX)), nz = Math.max(c.minZ, Math.min(p.z, c.maxZ));
+        const dx = p.x - nx, dz = p.z - nz, d2 = dx * dx + dz * dz;
+        if (d2 >= r * r) continue;
+        if (d2 > 1e-8) { const d = Math.sqrt(d2), push = (r - d) / d; p.x += dx * push; p.z += dz * push; }
+        else { const a = p.x - c.minX, b = c.maxX - p.x, e = p.z - c.minZ, f = c.maxZ - p.z, m = Math.min(a, b, e, f);
+          if (m === a) p.x = c.minX - r; else if (m === b) p.x = c.maxX + r; else if (m === e) p.z = c.minZ - r; else p.z = c.maxZ + r; }
+      }
+    }
   }
   /** itme vektörü döndürür (araç çarpışması için) */
   push(p: { x: number; z: number }, r = 0.35) {

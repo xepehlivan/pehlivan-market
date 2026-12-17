@@ -812,6 +812,77 @@ function drawMinimap() {
   mg.fillStyle = 'rgba(255,255,255,.9)'; mg.font = '700 13px system-ui'; mg.textAlign = 'center'; mg.fillText('K', R + Math.sin(th) * (R - 12), R - Math.cos(th) * (R - 12) + 4);
 }
 
+// ---------- Çarpışma: insanlar birbirinin, yayadaki oyuncu park etmiş araçların içinden geçemez ----------
+const PR = .35; // oyuncu yarıçapı
+type Body = { x: number; z: number; r: number; mv?: { x: number; z: number } | null };
+const bodies: Body[] = [], bodyGrid = new Map<number, number[]>();
+const bkey = (x: number, z: number) => (Math.floor(x / 4) + 512) * 1024 + Math.floor(z / 4) + 512;
+/** yakındaki insanlar (aynı bölgede): NPC müşteriler, kızgın müşteriler, yayalar, mahalle sakinleri, diğer oyuncular, kayıp çocuk */
+function collectBodies() {
+  bodies.length = 0; bodyGrid.clear();
+  const add = (x: number, z: number, r: number, mv?: { x: number; z: number } | null) => { if (zoneOf(x, z) !== zone) return; const i = bodies.push({ x, z, r, mv }) - 1; const k = bkey(x, z); let l = bodyGrid.get(k); if (!l) bodyGrid.set(k, l = []); l.push(i); };
+  for (const n of npcs) if (!n.down) add(n.av.group.position.x, n.av.group.position.z, .32, n.av.group.position);
+  for (const c of custs.values()) if (!c.leaving) add(c.x, c.z, .32);
+  for (const l of locals.list) add(l.x, l.z, .32);
+  if (zone === 'out') {
+    for (const p of life.peds) if (p.fall <= 0) add(p.x, p.z, .3, p);
+    if (kid && !kid.follow) add(kid.av.group.position.x, kid.av.group.position.z, .22);
+  }
+  for (const [id, p] of peers) if (!vehicles.some(v => v.driver === id)) { const g = p.av.group.position; add(g.x, g.z, .32); }
+}
+function nearBodies(x: number, z: number, f: (b: Body) => void) {
+  const ci = Math.floor(x / 4), cj = Math.floor(z / 4);
+  for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) { const l = bodyGrid.get((i + 512) * 1024 + j + 512); if (l) for (const k of l) f(bodies[k]); }
+}
+/** daire-daire itme: oyuncuyu kişiden dışarı iter (merkeze göre yön; tam üst üste ise sabit yön) */
+function separatePlayer() {
+  if (!me || driving) return;
+  let moved = false;
+  for (let it = 0; it < 2; it++) nearBodies(P.x, P.z, b => {
+    const rr = PR + b.r; let dx = P.x - b.x, dz = P.z - b.z; const d2 = dx * dx + dz * dz;
+    if (d2 >= rr * rr) return;
+    if (d2 < 1e-6) { dx = 1; dz = 0; P.x = b.x + rr; moved = true; return; }
+    const d = Math.sqrt(d2), k = (rr - d) / d; P.x += dx * k; P.z += dz * k; moved = true;
+  });
+  if (moved) { world.collide(P); if (zone !== 'out') world.push(P); }
+  // itme sonrası bölge değişmesin diye: kişi itmesi oyuncuyu duvarın/kapının ötesine taşıyamaz (duvarlar collide ile korunur)
+}
+/** yayadaki oyuncu park etmiş / duran araçların içinden geçemez (dönen dikdörtgen) */
+function vehiclePush() {
+  if (!me || driving || zone !== 'out') return;
+  const list: Vehicle[] = [...vehicles]; for (const t of traffic) list.push(t.v); if (police) list.push(police.v);
+  for (const v of list) {
+    if (Math.abs(v.x - P.x) > 6 || Math.abs(v.z - P.z) > 6) continue;
+    const c = Math.cos(v.h), s = Math.sin(v.h), dx = P.x - v.x, dz = P.z - v.z;
+    // yerel: sağ = (cos h, -sin h), ileri = (sin h, cos h)
+    const lx = dx * c - dz * s, lz = dx * s + dz * c, hw = v.r + PR, hl = v.len / 2 + PR;
+    if (Math.abs(lx) >= hw || Math.abs(lz) >= hl) continue;
+    const px = hw - Math.abs(lx), pz = hl - Math.abs(lz); let nx = lx, nz = lz;
+    if (px < pz) nx = lx + (lx >= 0 ? px : -px); else nz = lz + (lz >= 0 ? pz : -pz);
+    P.x = v.x + nx * c + nz * s; P.z = v.z - nx * s + nz * c;
+  }
+}
+/** yayalar / NPC'ler birbirinin içinden geçmesin: yakın çiftleri yarım yarım ayır (ızgara, yalnızca komşu hücreler) */
+function separateCrowd() {
+  const mv = bodies.filter(b => b.mv);
+  if (mv.length < 2) return;
+  const g = new Map<number, Body[]>();
+  for (const b of mv) { const k = bkey(b.x, b.z); let l = g.get(k); if (!l) g.set(k, l = []); l.push(b); }
+  for (let pass = 0; pass < 2; pass++) for (let bi = 0; bi < mv.length; bi++) {
+    const b = mv[bi], bp = b.mv!;
+    const ci = Math.floor(bp.x / 4), cj = Math.floor(bp.z / 4);
+    for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) {
+      const l = g.get((i + 512) * 1024 + j + 512); if (!l) continue;
+      for (const o of l) {
+        if (o === b) continue;
+        const op = o.mv!, rr = b.r + o.r; let dx = bp.x - op.x, dz = bp.z - op.z; const d2 = dx * dx + dz * dz;
+        if (d2 >= rr * rr) continue;
+        if (d2 < 1e-8) { dx = Math.cos(bi * 2.4); dz = Math.sin(bi * 2.4); bp.x += dx * rr * .5; bp.z += dz * rr * .5; continue; }
+        const d = Math.sqrt(d2), k = (rr - d) / d * .5; bp.x += dx * k; bp.z += dz * k;
+      }
+    }
+  }
+}
 // ---------- Ana döngü ----------
 const camLook = new THREE.Vector3(), camPos = new THREE.Vector3(0, 30, 40), ray = new THREE.Raycaster();
 let curbAt = 0;
@@ -851,7 +922,7 @@ function loop(now: number) {
       const sprint = keys.shift || sprintToggle || !!joy.full;
       const sp = (sprint ? 7.8 : 4.4) * m;
       P.x += dx * sp * dt; P.z += dz * sp * dt;
-      world.collide(P);
+      world.collide(P); vehiclePush(); separatePlayer();
       const target = camMode === 'first' ? yaw + Math.PI : Math.atan2(dx, dz);
       let d = target - hero.group.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); hero.group.rotation.y += d * Math.min(1, dt * 12);
       heroSpeed = sp;
@@ -932,6 +1003,7 @@ function loop(now: number) {
   updateWorldExtras(dt, time, now);
   catQ.update(dt); if (me) catQ.settleDebt();
   life.update(dt, time, { px: P.x, pz: P.z, driving, outside: !me || zone === 'out', foot: heroSpeed });
+  if (me) { collectBodies(); separateCrowd(); if (!driving) { vehiclePush(); separatePlayer(); } }
 
   for (let i = floats.length - 1; i >= 0; i--) { const f = floats[i]; f.t += dt; f.s.position.y += dt * 1.1; f.s.material.opacity = 1 - f.t / 1.6; if (f.t > 1.6) { scene.remove(f.s); floats.splice(i, 1); } }
   if (me && now - mmT > 90) { mmT = now; drawMinimap(); }

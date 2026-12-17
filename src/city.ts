@@ -86,6 +86,7 @@ export function streetFurniture(w: World) {
     const o = new THREE.Object3D();
     L.forEach(([x, z, r], i) => { o.position.set(x, 0, z); o.rotation.set(0, r, 0); o.updateMatrix(); for (const m of meshes) m.setMatrixAt(i, o.matrix); });
     for (const m of meshes) { m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere(); scene.add(m); }
+    for (const [x, z] of L) w.addProp(x, z, .13);
     NIGHT.glow = glowM;
   }
   // trafik ışıkları (ana kavşaklar)
@@ -99,6 +100,7 @@ export function streetFurniture(w: World) {
     const mk = (c: string, y: number) => { const m = new THREE.MeshStandardMaterial({ color: '#222', emissive: c, emissiveIntensity: 0 }); const s = new THREE.Mesh(new THREE.SphereGeometry(.12, 8, 6), m); s.position.set(0, y, .16); g.add(s); return m; };
     NIGHT.tl.push({ r: mk('#ff2020', 3.95), y: mk('#ffb000', 3.6), g: mk('#20ff60', 3.25), ph: (cx * 7 + cz * 13) % 24 + 24 });
     scene.add(g);
+    w.addProp(px, pz, .12);
   }
 }
 export function buildCity(w: World, rand: () => number) {

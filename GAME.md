@@ -33,6 +33,7 @@ Bu dosya, oyun üzerinde çalışan yapay zekâ ajanı için çalışma talimat�
 - Aynı dokuyu paylaşan karakterlerde renk çeşitliliği için 3-4 hazır varyant kullan, her yayaya ayrı materyal verme.
 
 ## Market içi
+- Çarpışma: insanlar birbirinin içinden geçmez (oyuncu ↔ yaya/NPC/müşteri/diğer oyuncular; yayalar birbirinden hafifçe ayrılır). Yayadayken raf, kasa, tezgâh, dolap, sepet, palet, ağaç, bank, çöp kutusu, baba, direk, lamba, durak ve park etmiş araçların içinden geçilmez.
 - Duvar: açık krem boyalı duvar; kırmızı fayans yalnızca şarküterinin arkasında.
 - Ön giriş: ortada kapı yok; kenarlarda iki kapı (solda bir, sağda bir — sağ kapı GLB cephesindeki kapı/basamak hizasında). Yönlendirme en yakın kapıyı gösterir.
 - Marketin sağ tarafı dışarıdan sadece kaldırım: dışarıdayken iç mekân (duvar, tavan, zemin, raflar) gizlenir; GLB cephesinin sağına/soluna iç duvar veya raf taşmaz.
