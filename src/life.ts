@@ -1,6 +1,6 @@
 // Canlı mahalle: kalabalık (instanced yayalar), hayvanlar, kuşlar, olaylar, konuşma balonları
 import * as THREE from 'three';
-import { onChars, sampleClip, CHAR_SCALE, PARTS, type CharLib } from './chars';
+import { onChars, sampleClip, CHAR_SCALE, CHAR_RATIO, PARTS, type CharLib } from './chars';
 import { GEO } from './city';
 import { Vehicle, type VehKind } from './vehicles';
 import type { World } from './world';
@@ -356,7 +356,7 @@ export class Life {
       const k = 1 - Math.max(0, this.ballT) / 1.8; b.x += (b.tx - b.x) * Math.min(1, dt * 2.2); b.z += (b.tz - b.z) * Math.min(1, dt * 2.2); void k; this.ball.position.set(b.x, .22 + Math.abs(Math.sin(this.tm * 5)) * .25 * Math.min(1, Math.hypot(b.tx - b.x, b.tz - b.z) / 2), b.z); } else this.ball.visible = false;
   }
   private updateBubbles(dt: number) {
-    for (const b of this.bubs) { if (b.t <= 0) { b.s.visible = false; continue; } b.t -= dt; if (!b.who) { b.t = 0; continue; } const p = b.who as Ped; b.s.position.set(p.x, (p.kind === 'kid' ? 1.9 : 2.5) * (p.s ?? 1) + .3, p.z); b.s.visible = b.t > 0 && Math.hypot(p.x - this.px, p.z - this.pz) < 40; }
+    for (const b of this.bubs) { if (b.t <= 0) { b.s.visible = false; continue; } b.t -= dt; if (!b.who) { b.t = 0; continue; } const p = b.who as Ped; b.s.position.set(p.x, ((p.kind === 'kid' ? 1.9 : 2.5) * (p.s ?? 1) + .3) * (this.crowd ? CHAR_RATIO : 1), p.z); b.s.visible = b.t > 0 && Math.hypot(p.x - this.px, p.z - this.pz) < 40; }
   }
   // ---------- çizim: instanced matrisleri ----------
   private put(m: THREE.InstancedMesh, i: number, root: THREE.Matrix4, lx: number, ly: number, lz: number, rx = 0, sx = 1, sy = 1, sz = 1) {

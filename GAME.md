@@ -30,6 +30,7 @@ Bu dosya, oyun üzerinde çalışan yapay zekâ ajanı için çalışma talimat�
 - Oyuncu işçi modelini kullanır, gövdeye kırmızı önlük eklenir. Diğer oyuncular, NPC'ler, müşteriler, mahalleli ve kayıp çocuk isimlerinden seçilen farklı modelleri kullanır (çocuk %66 ölçek). Bunlar iskelet klonudur (kişi başına 2 çizim), idle/walk/sprint animasyonları vardır.
 - Sokak yayaları: model 6 kemik parçasına bölünür, varyant başına 6 `InstancedMesh` ile çizilir (14 varyant = en fazla 84 çağrı). Her yaya rastgele bir varyant alır. Oturma, düşme, zıplama, telefon ve el sallama pozları korunur.
 - Model yüklenemezse eski prosedürel karakterler kalır; onlara da el ve ayakkabı eklendi.
+- Ölçek (18.12): Kenney karakterleri tombul/büyük kafalı olduğu için CHAR_SCALE 2.66'dan 2.05'e indirildi. Yetişkin ~1.42 m, baretli işçi ~1.69 m; VW Transporter tavanı 1.95 m. İsim etiketi, emoji ve konuşma balonu yükseklikleri ile eldeki aksesuarlar CHAR_RATIO ile aynı oranda küçülür. Ölçeği değiştirmek için yalnızca src/chars.ts içindeki CHAR_SCALE değiştirilir.
 
 ## Performans sınırları
 - Aynı anda en fazla 30 yaya animasyonlu. Uzaktakiler basit hareketle ya da animasyonsuz.

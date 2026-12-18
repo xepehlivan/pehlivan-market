@@ -9,7 +9,10 @@ import { clone as skeletonClone } from 'three/examples/jsm/utils/SkeletonUtils.j
 export const VARIANTS = ['male-a', 'male-b', 'male-c', 'male-d', 'male-e', 'male-f', 'male-g', 'female-a', 'female-b', 'female-c', 'female-d', 'female-e', 'female-f', 'worker'];
 export const PARTS = ['leg-left', 'leg-right', 'torso', 'arm-left', 'arm-right', 'head'] as const;
 /** model yüksekliği ~0.67 → insan boyu ~1.78 */
-export const CHAR_SCALE = 2.66;
+/** 18.12: 2.66 → 2.05 (Ertuğrul: "insanlar araba kadar"). Yetişkin ~1.42 m, baretli işçi ~1.69 m; VW tavanı 1.95 m */
+export const CHAR_SCALE = 2.05;
+/** eski ölçeğe göre oran: etiket/balon yükseklikleri için */
+export const CHAR_RATIO = CHAR_SCALE / 2.66;
 
 interface Clip { t: Float32Array; q: Float32Array[]; p: Float32Array } // q: parça sırasıyla PARTS, p: root y
 export interface Variant { name: string; geo: THREE.BufferGeometry[]; bind: THREE.Vector3[]; top: number }

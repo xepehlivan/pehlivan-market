@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mat } from './world';
-import { onChars, makeChar, hashStr, type CharInstance } from './chars';
+import { onChars, makeChar, hashStr, CHAR_RATIO, type CharInstance } from './chars';
 
 function plateTexture(name: string, rank: string, rankColor: string, you: boolean) {
   const c = document.createElement('canvas'), g = c.getContext('2d')!;
@@ -77,8 +77,9 @@ export class Avatar {
     this.group.add(ch.root);
     for (const c of this.root.children) c.visible = false;
     // aksesuarları kol kemiğine bağla (model birimi: 1/CHAR_SCALE)
-    for (const e of this.extras) { const bone = ch.bones[e.side]; if (!bone) continue; bone.add(e.m); e.m.position.set(0, -.2, .03); e.m.scale.setScalar(1 / 2.66); e.m.visible = true; }
-    if (this.plate) this.plate.position.y = o.kid ? 1.75 : 2.25;
+    for (const e of this.extras) { const bone = ch.bones[e.side]; if (!bone) continue; bone.add(e.m); e.m.position.set(0, -.2, .03); e.m.scale.setScalar(CHAR_RATIO / 2.66);  // aksesuar boyu karakterle birlikte küçülür
+      e.m.visible = true; }
+    if (this.plate) this.plate.position.y = (o.kid ? 1.75 : 2.25) * CHAR_RATIO;
     this.play('idle');
   }
   private play(n: string) {
@@ -91,7 +92,7 @@ export class Avatar {
     if (this.plate) { this.group.remove(this.plate); this.plate.material.map?.dispose(); this.plate.material.dispose(); }
     const { t, aspect } = plateTexture(name, rank, color, you);
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }));
-    s.scale.set(.62 * aspect, .62, 1); s.position.y = 2.35; s.renderOrder = 20; this.plate = s; this.group.add(s);
+    s.scale.set(.62 * aspect, .62, 1); s.position.y = this.ch ? 2.25 * CHAR_RATIO : 2.35; s.renderOrder = 20; this.plate = s; this.group.add(s);
   }
   set plateVisible(v: boolean) { if (this.plate) this.plate.visible = v; }
   /** isim etiketi / emoji balonları (duvardan görünmesin diye bölgeye göre gizlenir) */
@@ -100,7 +101,7 @@ export class Avatar {
   showEmote(e: string) {
     if (this.emote) { this.group.remove(this.emote); this.emote.material.map?.dispose(); this.emote.material.dispose(); }
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: emojiTexture(e), depthTest: false, transparent: true }));
-    s.scale.set(.7, .7, 1); s.position.y = 3.0; s.renderOrder = 21; this.emote = s; this.emoteT = 4; this.group.add(s);
+    s.scale.set(.7, .7, 1); s.position.y = this.ch ? 3.0 * CHAR_RATIO : 3.0; s.renderOrder = 21; this.emote = s; this.emoteT = 4; this.group.add(s);
   }
   animate(dt: number, speed: number, working: boolean) {
     if (this.ch) { this.animateModel(dt, speed, working); return; }
@@ -119,7 +120,7 @@ export class Avatar {
     }
     this.armR.rotation.z += ((this.waving ? 2.5 + Math.sin(this.phase * 5) * .4 : 0) - this.armR.rotation.z) * k;
     if (this.emote) {
-      this.emoteT -= dt; this.emote.position.y = 3.0 + Math.sin(this.emoteT * 4) * .05;
+      this.emoteT -= dt; this.emote.position.y = (this.ch ? 3.0 * CHAR_RATIO : 3.0) + Math.sin(this.emoteT * 4) * .05;
       this.emote.material.opacity = Math.min(1, this.emoteT);
       if (this.emoteT <= 0) { this.group.remove(this.emote); this.emote.material.map?.dispose(); this.emote.material.dispose(); this.emote = null; }
     }
@@ -134,7 +135,7 @@ export class Avatar {
     // el sallama
     const ar = ch.bones['arm-right']; if (ar && this.waving && !working) { ar.rotation.z = -2.4 + Math.sin(this.at * 12) * .35; ar.rotation.x = 0; }
     if (this.emote) {
-      this.emoteT -= dt; this.emote.position.y = 3.0 + Math.sin(this.emoteT * 4) * .05;
+      this.emoteT -= dt; this.emote.position.y = (this.ch ? 3.0 * CHAR_RATIO : 3.0) + Math.sin(this.emoteT * 4) * .05;
       this.emote.material.opacity = Math.min(1, this.emoteT);
       if (this.emoteT <= 0) { this.group.remove(this.emote); this.emote.material.map?.dispose(); this.emote.material.dispose(); this.emote = null; }
     }
