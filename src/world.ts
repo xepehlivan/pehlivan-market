@@ -323,7 +323,8 @@ export class World {
     sun.position.set(32, 48, 28); sun.castShadow = true;
     const smSize = matchMedia('(pointer: coarse)').matches ? 1024 : 2048;
     sun.shadow.mapSize.set(smSize, smSize);
-    const c = sun.shadow.camera; c.left = -46; c.right = 46; c.top = 46; c.bottom = -46; c.near = 2; c.far = 180;
+    const c = sun.shadow.camera; c.left = -40; c.right = 40; c.top = 40; c.bottom = -40; // 19.12 (3. adım): oyuncuyu izleyen dar gölge alanı → aynı çözünürlükte daha keskin gölgeler
+    c.near = 2; c.far = 180;
     sun.shadow.bias = -0.00035; sun.shadow.normalBias = 0.035;
     this.scene.add(sun, sun.target); this.sun = sun;
   }
@@ -352,11 +353,11 @@ export class World {
     this.sunDir.set(azim, elev, 0.42).normalize();
 
     const L = (a: string, b: string, k: number) => new THREE.Color(a).lerp(new THREE.Color(b), k);
-    this.sun.intensity = 0.28 * this.night + (2.75 - dusk * 0.35) * day;
-    this.sun.color.copy(L('#7fa6e8', '#fff0d4', day)).lerp(new THREE.Color('#ff8e4d'), dusk * 0.85);
-    this.hemi.intensity = 0.42 + 0.78 * day;
-    this.hemi.color.copy(L('#3d5488', '#d8edff', day)).lerp(new THREE.Color('#f7b17c'), dusk * 0.45);
-    this.hemi.groundColor.copy(L('#1e222e', '#9c8a72', day)).lerp(new THREE.Color('#6b4f3a'), dusk * 0.4);
+    this.sun.intensity = 0.62 * this.night + (2.85 - dusk * 0.25) * day; // gece: ay ışığı yönlü, gölgeler hafif okunur
+    this.sun.color.copy(L('#8fb0f0', '#fff1d2', day)).lerp(new THREE.Color('#ff8a3c'), dusk * 0.9); // altın saat: daha sıcak güneş
+    this.hemi.intensity = 0.72 + 0.58 * day; // gece biraz daha açık mavi dolgu (sokak ve araçlar seçilsin), gündüz daha az yıkama
+    this.hemi.color.copy(L('#3f5a96', '#cfe8ff', day)).lerp(new THREE.Color('#f2a874'), dusk * 0.4); // serin mavi gök dolgusu
+    this.hemi.groundColor.copy(L('#2a2c3a', '#a08c70', day)).lerp(new THREE.Color('#7a5536'), dusk * 0.45); // sıcak yer yansıması
 
     this.skyU.top.value.copy(L('#05091a', '#2f7de0', day)).lerp(new THREE.Color('#3b4a7a'), dusk * 0.3);
     this.skyU.mid.value.copy(L('#0f1a38', '#9bc8f0', day)).lerp(new THREE.Color('#f39458'), dusk * 0.68);
@@ -366,7 +367,7 @@ export class World {
     this.skyU.night.value = this.night;
     this.skyU.dusk.value = dusk;
 
-    const fogColor = L('#101930', '#d8e5f2', day).lerp(new THREE.Color('#e49c74'), dusk * 0.55);
+    const fogColor = L('#14203c', '#d3e2f0', day).lerp(this.skyU.bot.value, dusk * 0.6); // sis ufuk rengiyle eşleşir
     if (this.scene.fog instanceof THREE.FogExp2) {
       this.scene.fog.color.copy(fogColor);
       this.scene.fog.density = 0.0021 + dusk * 0.0007 + this.night * 0.0009;
@@ -383,13 +384,22 @@ export class World {
     for (const mm of this.mountainMats) {
       mm.mat.color.copy(mm.night).lerp(mm.day, day).lerp(mm.dusk, dusk * 0.65);
     }
-    for (const hm of this.lampHalos) hm.opacity = 0.19 * Math.max(0, this.night - 0.12);
+    for (const hm of this.lampHalos) hm.opacity = 0.26 * Math.max(0, this.night - 0.08);
     for (const m of NIGHT.mats) m.emissiveIntensity = (m.userData.day ?? 0) + (m.userData.base ?? 1) * this.night;
     return day;
   }
+  private snapR = new THREE.Vector3(); private snapU = new THREE.Vector3(); private snapP = new THREE.Vector3();
+  /** Gölge kamerası oyuncuyu izler; hedef ışık uzayında gölge dokusu pikseli (texel) adımlarına yuvarlanır → hareket ederken gölge kenarları titremez. */
   followSun(x: number, z: number) {
-    this.sun.position.set(x + this.sunDir.x * 68, Math.max(12, this.sunDir.y * 68), z + this.sunDir.z * 68);
-    this.sun.target.position.set(x, 0, z);
+    const d = this.sunDir, R = this.snapR, U = this.snapU, P = this.snapP;
+    R.set(0, 1, 0).cross(d); if (R.lengthSq() < 1e-6) R.set(1, 0, 0); R.normalize();
+    U.copy(d).cross(R).normalize();
+    const cam = this.sun.shadow.camera, texel = (cam.right - cam.left) / this.sun.shadow.mapSize.x;
+    P.set(x, 0, z);
+    const pr = Math.round(P.dot(R) / texel) * texel, pu = Math.round(P.dot(U) / texel) * texel, pd = P.dot(d);
+    P.copy(R).multiplyScalar(pr).addScaledVector(U, pu).addScaledVector(d, pd);
+    this.sun.target.position.copy(P);
+    this.sun.position.copy(P).addScaledVector(d, 68); this.sun.position.y = Math.max(12, this.sun.position.y);
     this.sun.target.updateMatrixWorld();
   }
 

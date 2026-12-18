@@ -87,3 +87,11 @@ Meshy ücretsiz plan modelleri CC BY 4.0 lisanslıdır. Oyunda görünür bir ye
 - Dükkân cepheleri: üstte kepenk kutusu, bir varyantta yarı indirilmiş kepenk, cam yansıması, koyu baza; roughness haritasıyla vitrin camı parlak, kepenk mat. Tabela ve tenteler değişmedi.
 - Mahalle: market ve 1. Işıklı Sk. yakınındaki dar sokaklarda karşıdan karşıya 12 bayrak/flama dizisi, tek birleştirilmiş mesh (1 çizim çağrısı).
 - Yedek: `yedek-cephe-pbr-oncesi` (e45f46c).
+
+## Sokak gerçekçiliği 3. adım: altın saat, keskin gölgeler, akşam/gece farları ve sokak lambaları (19.12)
+- Gölge: güneş gölge kamerası ±46 m → ±40 m (oyuncuyu izler); hedef ışık uzayında gölge dokusu pikseli (texel) adımlarına yuvarlanır, yürürken gölge kenarları titremez. Gölge haritası çözünürlüğü değişmedi (mobil 1024, masaüstü 2048).
+- Işık/atmosfer: altın saatte daha sıcak güneş (#ff8a3c), serin mavi gök dolgusu, gece biraz daha açık mavi dolgu ve yönlü ay ışığı; sis rengi ufuk rengiyle eşleşir.
+- Araçlar: far camları ve kırmızı stop lambaları gece parlar; yumuşak, additive far konileri + yol üstünde far ışık havuzu (araç başına +1 düzlem, yalnız alacakaranlık/gece görünür). Gerçek PointLight yok.
+- Sokak lambası haleleri ve zemin/dükkân ışık dokusu (`NIGHT.glow`) akşam biraz daha erken ve daha sıcak yanar. Bloom yalnız masaüstünde.
+- Hata ayıklama: `window.__pm.setClock(0..1)` gün saatini sabitler (`null` ile gerçek döngüye döner).
+- Yedek: `yedek-isik-far-oncesi` (6788e2c).

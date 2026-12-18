@@ -28,13 +28,40 @@ function livery(text: string, w: number, h: number, bg: string, fg: string) {
 const vehBeamMats: THREE.MeshBasicMaterial[] = [];
 const sharedBeamGeo = new THREE.ConeGeometry(0.95, 6.2, 10, 1, true);
 sharedBeamGeo.rotateX(-Math.PI / 2);
+// 19.12 (3. adım): far konisi yumuşak: far tarafı parlak, uçta ve kenarlarda sönümlenen alfa dokusu
+const beamTex = (() => {
+  const c = document.createElement('canvas'); c.width = 32; c.height = 64; const g = c.getContext('2d')!;
+  const img = g.createImageData(32, 64);
+  for (let y = 0; y < 64; y++) for (let x = 0; x < 32; x++) {
+    const v = y / 63; // koni UV: v ekseni boyunca
+    const edge = 1 - Math.abs(x / 31 - .5) * 2;
+    const a = Math.pow(v, 1.4) * (.45 + .55 * edge);
+    const i = (y * 32 + x) * 4; img.data[i] = img.data[i + 1] = img.data[i + 2] = 255; img.data[i + 3] = Math.round(255 * a);
+  }
+  g.putImageData(img, 0, 0); const t = new THREE.CanvasTexture(c); return t;
+})();
+// yol üstünde far ışık havuzu: iki farın önünde tek düzlem (araç başına +1 çizim, yalnızca gece görünür)
+const poolTex = (() => {
+  const c = document.createElement('canvas'); c.width = 64; c.height = 128; const g = c.getContext('2d')!;
+  const img = g.createImageData(64, 128);
+  for (let y = 0; y < 128; y++) for (let x = 0; x < 64; x++) {
+    const t = y / 127; // 0 = uzak uç, 1 = araca yakın
+    const halfW = .18 + .32 * t;
+    const dx = Math.abs(x / 63 - .5) / halfW;
+    const a = dx >= 1 ? 0 : Math.pow(1 - dx, 1.3) * Math.pow(t, .8) * (1 - Math.pow(1 - t, 6) * .3);
+    const i = (y * 64 + x) * 4; img.data[i] = 255; img.data[i + 1] = 236; img.data[i + 2] = 190; img.data[i + 3] = Math.round(255 * a * .9);
+  }
+  g.putImageData(img, 0, 0); return new THREE.CanvasTexture(c);
+})();
+const sharedPoolGeo = new THREE.PlaneGeometry(4.6, 9.5); sharedPoolGeo.rotateX(-Math.PI / 2);
+const vehPoolMats: THREE.MeshBasicMaterial[] = [];
 
 function lights(g: THREE.Object3D, hw: number, y: number, zf: number, zr: number, withBeams = true) {
   const headMat = new THREE.MeshStandardMaterial({ color: '#fffdf2', emissive: '#ffe9b0', emissiveIntensity: .45, roughness: .15, toneMapped: false });
   headMat.userData.day = .35; headMat.userData.base = 2.8; NIGHT.mats.push(headMat);
   const tailMat = new THREE.MeshStandardMaterial({ color: '#d91625', emissive: '#ff1b2d', emissiveIntensity: .4, roughness: .2, toneMapped: false });
   tailMat.userData.day = .3; tailMat.userData.base = 2.4; NIGHT.mats.push(tailMat);
-  const beamMat = withBeams ? new THREE.MeshBasicMaterial({ color: '#ffe5aa', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }) : null;
+  const beamMat = withBeams ? new THREE.MeshBasicMaterial({ map: beamTex, color: '#ffe5aa', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }) : null;
   if (beamMat) vehBeamMats.push(beamMat);
   for (const s of [-1, 1]) {
     box(g, .38, .16, .06, headMat, s * (hw - .3), y, zf);
@@ -46,12 +73,20 @@ function lights(g: THREE.Object3D, hw: number, y: number, zf: number, zr: number
       g.add(beam);
     }
   }
+  if (beamMat) {
+    const poolMat = new THREE.MeshBasicMaterial({ map: poolTex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+    vehPoolMats.push(poolMat);
+    const pool = new THREE.Mesh(sharedPoolGeo, poolMat); pool.position.set(0, .06, zf + 4.75); pool.renderOrder = 2; pool.name = 'headlightPool';
+    g.add(pool);
+  }
 }
 
 /** Gece/gündüz geçişinde tüm araç far konilerinin görünürlüğünü günceller. */
 export function updateVehicleBeams(night: number) {
   const op = 0.14 * Math.max(0, Math.min(1, (night - 0.15) / 0.55));
-  for (const m of vehBeamMats) m.opacity = op;
+  for (const m of vehBeamMats) m.opacity = op * 1.9;
+  const po = 0.55 * Math.max(0, Math.min(1, (night - 0.12) / 0.5));
+  for (const m of vehPoolMats) { m.opacity = po; m.visible = po > 0.001; }
 }
 
 export type VehKind = 'vw' | 'ford' | 'tucson' | 'c3' | 'taxi' | 'police' | 'car' | 'bus' | 'garbage' | 'icecream' | 'moto' | 'wcar';

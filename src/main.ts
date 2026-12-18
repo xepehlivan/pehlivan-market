@@ -610,7 +610,7 @@ function updateWorldExtras(dt: number, time: number, now: number) {
   if (now - dayT > 400) {
     dayT = now;
     world.setTime(clockOverride ?? (Date.now() % 600000) / 600000);
-    if (NIGHT.glow) NIGHT.glow.opacity = .36 * world.night;
+    if (NIGHT.glow) NIGHT.glow.opacity = .46 * Math.max(0, world.night - .05);
     updateVehicleBeams(world.night);
     renderer.toneMappingExposure = 1.02 + world.night * 0.16;
     if (bloomPass) bloomPass.strength = 0.22 + world.night * 0.1;
