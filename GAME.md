@@ -17,12 +17,19 @@ Bu dosya, oyun üzerinde çalışan yapay zekâ ajanı için çalışma talimat�
 7. Bir seferde her şeyi değiştirme. Çalışan kısımlara dokunma.
 
 ## 3D modeller (GLB, GLTFLoader)
-- Dosyalar: `market_bina.glb`, `transporter_siyah.glb`, `transit_beyaz.glb`.
+- Dosyalar: `market_bina.glb`, `transporter_siyah.glb`, `transit_beyaz.glb`, `public/assets/chars.glb` (karakterler).
 - Dosyalar oyunun HTML dosyasının yanındaki `models/` klasöründe durur.
 - Her model bir kere yüklenir, gerekirse `clone` ile çoğaltılır.
 - Ölçek, yön ve konum dosyanın başında tek bir yerden ayarlanabilir olsun.
 - Model yüklenemezse eski kutu/silindir hâli yedek olarak çalışsın, oyun çökmesin.
 - Tarayıcı yerel dosyayı doğrudan açınca modeli yüklemeyebilir. Bu durumda yerel sunucu ya da GitHub Pages ile açma adımlarını yaz.
+
+## Karakterler (insanlar)
+- Kenney "Mini Characters" (kenney.nl/assets/mini-characters, CC0 — ücretsiz, atıf zorunlu değil). 14 günlük karakter: erkek a–g, kadın a–f ve işçi (sarı baret + mavi tulum). Hepsinin elleri ve ayakkabıları var; saç, kıyafet ve görünüm farklı. Fantastik/asker/zombi karakterler kullanılmadı.
+- Hepsi tek dosyada: `public/assets/chars.glb` (meshopt sıkıştırmalı, ~0,57 MB), tek ortak 512×512 doku ve materyal. Kaynak: `src/chars.ts`.
+- Oyuncu işçi modelini kullanır, gövdeye kırmızı önlük eklenir. Diğer oyuncular, NPC'ler, müşteriler, mahalleli ve kayıp çocuk isimlerinden seçilen farklı modelleri kullanır (çocuk %66 ölçek). Bunlar iskelet klonudur (kişi başına 2 çizim), idle/walk/sprint animasyonları vardır.
+- Sokak yayaları: model 6 kemik parçasına bölünür, varyant başına 6 `InstancedMesh` ile çizilir (14 varyant = en fazla 84 çağrı). Her yaya rastgele bir varyant alır. Oturma, düşme, zıplama, telefon ve el sallama pozları korunur.
+- Model yüklenemezse eski prosedürel karakterler kalır; onlara da el ve ayakkabı eklendi.
 
 ## Performans sınırları
 - Aynı anda en fazla 30 yaya animasyonlu. Uzaktakiler basit hareketle ya da animasyonsuz.
@@ -56,6 +63,7 @@ Bu dosya, oyun üzerinde çalışan yapay zekâ ajanı için çalışma talimat�
 Her cevabın başında oyunu nasıl açacağımı ve kontrolleri yaz. Sonra şunları listele: doğruladıkların, doğrulayamadıkların, bilinen hata ve sıradaki tek değişiklik.
 
 ## Lisans
+Karakter modelleri: Kenney Mini Characters, CC0 (kenney.nl).
 Meshy ücretsiz plan modelleri CC BY 4.0 lisanslıdır. Oyunda görünür bir yerde şu satır bulunsun: "3D modeller Meshy.ai ile üretilmiştir."
 
 ## Sıradaki işler (güncel tut)

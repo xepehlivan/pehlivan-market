@@ -1,5 +1,6 @@
 // Canlı mahalle: kalabalık (instanced yayalar), hayvanlar, kuşlar, olaylar, konuşma balonları
 import * as THREE from 'three';
+import { onChars, sampleClip, CHAR_SCALE, PARTS, type CharLib } from './chars';
 import { GEO } from './city';
 import { Vehicle, type VehKind } from './vehicles';
 import type { World } from './world';
@@ -17,6 +18,7 @@ const HOT: HS[] = [{ x: 0, z: 16, w: 7 }, { x: 60, z: 18, w: 3 }, { x: -60, z: 1
   { x: 197, z: -55, w: 3 }, { x: -92, z: -47, w: 3 }, { x: -307, z: -92, w: 1.5 }, { x: 167, z: 27, w: 3 }, { x: 155, z: 238, w: 2 }, { x: 368, z: -372, w: 1 }];
 type Mode = 'road' | 'wp' | 'stand' | 'sit';
 interface Ped {
+  vi?: number;
   x: number; z: number; yaw: number; s: number; speed: number; kind: string; mode: Mode;
   shirt: THREE.Color; pants: THREE.Color; skin: THREE.Color; hair: THREE.Color; bagC: THREE.Color;
   ri: number; seg: number; t: number; dir: number; side: number; off: number;
@@ -49,6 +51,8 @@ export function sidewalkSpot(x: number, z: number, side = 1, extra = 0) {
 }
 
 const MAXP = 170;
+const _tt = new THREE.Matrix4(), _ax = new THREE.Vector3();
+const HIDE = new Set(['body', 'head', 'legL', 'legR', 'armL', 'armR', 'hat', 'handL', 'handR', 'shoeL', 'shoeR']);
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), _m = new THREE.Matrix4(), _l = new THREE.Matrix4(), _t = new THREE.Matrix4(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _e = new THREE.Euler(0, 0, 0, 'YXZ'), _zero = new THREE.Matrix4().makeScale(0, 0, 0);
 function im(g: THREE.BufferGeometry, n: number, color = '#ffffff', flat = false) {
   const m = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ color, roughness: .9 }), n); m.frustumCulled = false; m.count = 0; m.castShadow = false; m.receiveShadow = false;
@@ -81,6 +85,8 @@ export class Life {
     const P = this.parts, N = MAXP;
     P.body = im(new THREE.CapsuleGeometry(.26, .5, 2, 8), N); P.head = im(new THREE.SphereGeometry(.21, 8, 6), N); P.legL = im(g(new THREE.CapsuleGeometry(.085, .42, 2, 6), -.3), N); P.legR = im(g(new THREE.CapsuleGeometry(.085, .42, 2, 6), -.3), N);
     P.armL = im(g(new THREE.CapsuleGeometry(.065, .4, 2, 6), -.26), N); P.armR = im(g(new THREE.CapsuleGeometry(.065, .4, 2, 6), -.26), N); P.hat = im(new THREE.CylinderGeometry(.215, .22, .12, 10), N);
+    P.handL = im(new THREE.SphereGeometry(.075, 6, 5).translate(0, -.53, 0), N); P.handR = im(new THREE.SphereGeometry(.075, 6, 5).translate(0, -.53, 0), N);
+    P.shoeL = im(new THREE.BoxGeometry(.15, .09, .26).translate(0, -.57, .045), N, '#2a211c', true); P.shoeR = im(new THREE.BoxGeometry(.15, .09, .26).translate(0, -.57, .045), N, '#2a211c', true);
     P.shadow = im(new THREE.CircleGeometry(.4, 10).rotateX(-Math.PI / 2), N, '#000', true); (P.shadow.material as THREE.MeshStandardMaterial).transparent = true; (P.shadow.material as THREE.MeshStandardMaterial).opacity = .25; (P.shadow.material as THREE.MeshStandardMaterial).depthWrite = false;
     P.cane = im(new THREE.BoxGeometry(.035, .85, .035), N, '#6b4a2b', true); P.bag = im(new THREE.BoxGeometry(.2, .26, .1), N * 2); P.tray = im(new THREE.CylinderGeometry(.34, .34, .04, 10), N, '#9ca3af', true); P.pile = im(new THREE.CylinderGeometry(.26, .28, .14, 10), N, '#c9893a', true);
     P.broomH = im(new THREE.BoxGeometry(.04, 1.3, .04), N, '#8b5a2b', true); P.broomB = im(new THREE.BoxGeometry(.3, .08, .14), N, '#d6b25e', true); P.dogB = im(new THREE.BoxGeometry(.26, .26, .55), N, '#a8714f', true); P.dogH = im(new THREE.BoxGeometry(.2, .2, .22), N, '#8d5a3b', true);
@@ -90,6 +96,7 @@ export class Life {
     for (let i = 0; i < 8; i++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ depthTest: false, transparent: true })); s.visible = false; s.renderOrder = 22; scene.add(s); this.bubs.push({ s, who: null, t: 0 }); }
     this.ball = new THREE.Mesh(new THREE.SphereGeometry(.22, 10, 8), new THREE.MeshStandardMaterial({ color: '#f8fafc' })); this.ball.visible = false; scene.add(this.ball);
     this.buildStatic(); this.buildPigeons(); this.buildCats();
+    this.initCrowd();
   }
   // ---------- statik dekor: bank, durak, pazar tezgâhları ----------
   private buildStatic() {
@@ -379,9 +386,56 @@ export class Life {
       if (p.acc === 'bags') { this.put(P.bag, bi, r, .42, .55, .05); col.copy(p.bagC); P.bag.setColorAt(bi, col); bi++; this.put(P.bag, bi, r, -.42, .55, .05); P.bag.setColorAt(bi, col.offsetHSL(.3, 0, 0)); bi++; }
       if (p.acc === 'broom') { this.put(P.broomH, i, r, .38, .7, .35, -.45); this.put(P.broomB, i, r, .38, .06, .62); } else { P.broomH.setMatrixAt(i, _zero); P.broomB.setMatrixAt(i, _zero); }
       if (p.acc === 'dog') { const bob = Math.sin(p.phase * 2) * .03, fx = Math.sin(p.yaw), fz = Math.cos(p.yaw); _q.setFromAxisAngle(_p.set(0, 1, 0), p.yaw); _p.set(p.x + fx * 1.3 + fz * .45, .3 + bob, p.z + fz * 1.3 - fx * .45); _s.set(1, 1, 1); _t.compose(_p, _q, _s); P.dogB.setMatrixAt(i, _t); _p.set(p.x + fx * 1.62 + fz * .45, .42 + bob, p.z + fz * 1.62 - fx * .45); _t.compose(_p, _q, _s); P.dogH.setMatrixAt(i, _t); } else { P.dogB.setMatrixAt(i, _zero); P.dogH.setMatrixAt(i, _zero); }
-      P.body.setColorAt(i, p.shirt); P.armL.setColorAt(i, p.shirt); P.armR.setColorAt(i, p.shirt); P.head.setColorAt(i, p.skin); P.legL.setColorAt(i, p.pants); P.legR.setColorAt(i, p.pants); P.hat.setColorAt(i, p.hair);
+      P.body.setColorAt(i, p.shirt); P.armL.setColorAt(i, p.shirt); P.armR.setColorAt(i, p.shirt); P.head.setColorAt(i, p.skin); if (!this.crowd) { P.handL.setColorAt(i, p.skin); P.handR.setColorAt(i, p.skin); } P.legL.setColorAt(i, p.pants); P.legR.setColorAt(i, p.pants); P.hat.setColorAt(i, p.hair);
     }
-    for (const k in P) { const m = P[k]; m.count = k === 'bag' ? bi : n; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
+    for (const k in P) { const m = P[k]; m.count = k === 'bag' ? bi : n; if (this.crowd && HIDE.has(k)) m.count = 0; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
+    if (this.crowd) this.writeCrowd(time);
+  }
+  // ---------- Kenney karakter modelleri (kalabalık): varyant başına 6 InstancedMesh, animasyon klipleri örneklenir ----------
+  private crowd: { im: THREE.InstancedMesh[]; n: number[] }[] | null = null; private lib: CharLib | null = null;
+  private initCrowd() {
+    onChars(l => {
+      this.crowd = l.variants.map(v => ({ im: v.geo.map(gm => { const m = new THREE.InstancedMesh(gm, l.mat, MAXP); m.frustumCulled = false; m.count = 0; m.castShadow = false; this.group.add(m); return m; }), n: [] }));
+      this.lib = l; for (const k of HIDE) if (this.parts[k]) this.parts[k].visible = false;
+    });
+  }
+  private writeCrowd(time: number) {
+    const C = this.crowd!, L = this.lib!; const nv = C.length;
+    for (const c of C) c.n.length = 0; const cnt = new Array(nv).fill(0);
+    const qs = PARTS.map(() => new THREE.Quaternion()), qi = new THREE.Quaternion();
+    for (let i = 0; i < this.peds.length; i++) {
+      const p = this.peds[i];
+      let vi = p.vi; if (vi === undefined) { vi = p.vi = (Math.random() * nv) | 0; }
+      // çocuklar: küçük varyant yerine ölçek; kız/erkek ayrımı yok
+      const v = L.variants[vi], c = C[vi], k = cnt[vi]++;
+      const moving = p.mode === 'road' || p.mode === 'wp'; const sp = moving && p.wait <= 0 ? p.speed : 0;
+      let lay = 0, y = 0, sitY = 0, lean = p.lean;
+      const clip = sp > 2.6 ? L.clips.sprint : sp > .2 ? L.clips.walk : L.clips.idle;
+      let bob = 0;
+      if (clip) bob = sampleClip(clip, p.phase * (sp > .2 ? .16 : .5) + i * .37, qs);
+      if (p.fall > 0) { const t = p.fall; lay = t > 2.2 ? -1.5 * (2.6 - t) / .4 : t > .5 ? -1.5 : -1.5 * t / .5; y = .2 * Math.min(1, lay / -1.5); }
+      else if (p.hop > 0) y = Math.sin(p.hop / .55 * Math.PI) * .7;
+      else if (p.mode === 'sit') sitY = -.18;
+      const sc = p.s * CHAR_SCALE;
+      _e.set(lay + lean, p.yaw, 0); _q.setFromEuler(_e); _p.set(p.x, y + sitY * p.s + bob * sc, p.z); _s.set(sc, sc, sc); _m.compose(_p, _q, _s);
+      const B = v.bind;
+      // root
+      // torso (parça 2) — root'a bağlı
+      _l.compose(_p.set(B[2].x, B[2].y, B[2].z), qs[2], _s.set(1, 1, 1)); _t.multiplyMatrices(_m, _l); const torso = _tt.copy(_t);
+      c.im[2].setMatrixAt(k, torso);
+      // bacaklar root'a bağlı
+      for (const j of [0, 1]) { let q = qs[j]; if (p.mode === 'sit' && p.fall <= 0) q = qi.setFromAxisAngle(X, -1.45); _l.compose(_p.set(B[j].x, B[j].y, B[j].z), q, _s.set(1, 1, 1)); _t.multiplyMatrices(_m, _l); c.im[j].setMatrixAt(k, _t); }
+      // kollar ve baş gövdeye bağlı
+      for (const j of [3, 4, 5]) {
+        let q = qs[j];
+        if (p.fall <= 0 && j !== 5) {
+          if (j === 4 && (p.wave > 0 || p.acc === 'phone')) q = qi.setFromAxisAngle(_ax.set(0, 0, 1), p.wave > 0 ? -2.4 + Math.sin(time * 12) * .35 : -2.1);
+        }
+        _l.compose(_p.set(B[j].x - B[2].x, B[j].y - B[2].y, B[j].z - B[2].z), q, _s.set(1, 1, 1)); _t.multiplyMatrices(torso, _l); c.im[j].setMatrixAt(k, _t);
+      }
+      void qi;
+    }
+    C.forEach((c, vi) => { for (const m of c.im) { m.count = cnt[vi]; m.instanceMatrix.needsUpdate = true; } });
   }
   private mat(r: THREE.Matrix4, x: number, y: number, z: number) { _l.makeTranslation(x, y, z); return _t.multiplyMatrices(r, _l); }
 }

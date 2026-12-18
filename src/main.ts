@@ -6,6 +6,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { World, isInsideMarket, mat, FRONT_DOORS } from './world';
 import { Avatar, Npc } from './avatar';
+import { loadChars } from './chars';
 import { Net, localPlayers, type PosMsg, type PresenceMeta, type NetMode, type ConnState } from './net';
 import { Audio } from './audio';
 import { Vehicle, VEH_NAMES, updateVehicleBeams, type VehKind } from './vehicles';
@@ -67,6 +68,7 @@ const players = new Map<string, PlayerData>();
 let me: PlayerData | null = null;
 let online: PresenceMeta[] = [];
 let tab: 'tasks' | 'board' | 'players' | 'log' = 'tasks';
+loadChars();
 const hero = new Avatar({ shirt: '#f2f2f2', cap: '#c8202f' });
 hero.group.visible = false; scene.add(hero.group);
 const P = hero.group.position;
