@@ -81,3 +81,9 @@ Meshy ücretsiz plan modelleri CC BY 4.0 lisanslıdır. Oyunda görünür bir ye
 - [ ] Kasa, buzdolabı, sebze-meyve kasaları
 - [ ] Yayalar (önce 20-30, sonra artır)
 - [ ] Kedi ve kuş
+
+## Sokak gerçekçiliği 2. adım: apartman cepheleri (19.12)
+- `src/facade.ts`: 6 Bursa apartman cephesi (krem sıva, hardal, adaçayı/mint, somon, açık mozaik, krem + tuğla şerit) tek 3×2 atlasta (768×512), her biri için renk + roughness + bump + gece ışığı. Camlar parlak (~0.16), perde/tül/stor/panjur çeşitleri; sıva mat (~0.9), kat silmesi, denizlik altı kir izi. Tek materyal, varyant bina başına `aFacade` özniteliğiyle seçilir (ek çizim çağrısı yok). Cephe ve dükkân camları ortam haritasını alır.
+- Dükkân cepheleri: üstte kepenk kutusu, bir varyantta yarı indirilmiş kepenk, cam yansıması, koyu baza; roughness haritasıyla vitrin camı parlak, kepenk mat. Tabela ve tenteler değişmedi.
+- Mahalle: market ve 1. Işıklı Sk. yakınındaki dar sokaklarda karşıdan karşıya 12 bayrak/flama dizisi, tek birleştirilmiş mesh (1 çizim çağrısı).
+- Yedek: `yedek-cephe-pbr-oncesi` (e45f46c).

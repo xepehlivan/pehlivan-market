@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import geo from './geo.json';
 import type { World } from './world';
 import { STATION, inRect } from './places';
+import { facadeAtlas, applyFacadeAtlas } from './facade';
 import { asphaltPBR, sidewalkPBR, ASPHALT_TILE, SIDEWALK_TILE } from './streetmat';
 
 type P2 = [number, number];
@@ -60,11 +61,7 @@ export class PolyGrid {
   }
 }
 
-function tex(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) {
-  const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d')!);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return t;
-}
-const FACADES = ['#efe6d6', '#f3efe8', '#e9c9bd', '#d7b59a', '#c9cdd1', '#e8dcc0', '#d9d2c6', '#b8664b', '#f0d9c7', '#cfd6d9'];
+
 const ROOFS = ['#b5533c', '#9c4a36', '#c8664a', '#8d8f93', '#a9a39a', '#7d4a3a', '#b9b3a8'];
 
 export const NIGHT = { mats: [] as THREE.MeshStandardMaterial[], glow: null as THREE.MeshBasicMaterial | null, tl: [] as { r: THREE.MeshStandardMaterial; y: THREE.MeshStandardMaterial; g: THREE.MeshStandardMaterial; ph: number }[] };
@@ -145,23 +142,22 @@ export function buildCity(w: World, rand: () => number) {
   // 19.12: asfalt + kaldırım PBR (renk / roughness / bump), bkz. streetmat.ts
   mk(walk, '#d6d3cc', .02, -2, sidewalkPBR(), SIDEWALK_TILE, .35); mk(asphalt, '#d0d0d0', .03, -3, asphaltPBR(), ASPHALT_TILE, .25); if (line.length) mk(line, '#f2efe4', .04, -4);
   // binalar: parça başına birleştirilmiş duvar + çatı
-  const winTex = tex(64, 96, g => {
-    g.fillStyle = '#ffffff'; g.fillRect(0, 0, 64, 96);
-    g.fillStyle = '#56707f'; g.fillRect(14, 22, 36, 46); g.fillStyle = '#e8e8e8'; g.fillRect(10, 68, 44, 5); g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(16, 24, 12, 42);
-  });
-  const litTex = tex(64, 96, g => { g.fillStyle = '#000'; g.fillRect(0, 0, 64, 96); g.fillStyle = '#ffd890'; g.fillRect(14, 22, 36, 46); });
-  const wallM = new THREE.MeshStandardMaterial({ map: winTex, vertexColors: true, roughness: .9, side: THREE.DoubleSide, emissive: '#ffffff', emissiveMap: litTex, emissiveIntensity: 0 });
+  // 19.12 (2. adım): 6 Bursa apartman cephesi tek atlasta, tek materyal; varyant bina başına aFacade özniteliğiyle seçilir
+  const fa = facadeAtlas();
+  const wallM = new THREE.MeshStandardMaterial({ map: fa.map, roughnessMap: fa.roughnessMap, roughness: 1, bumpMap: fa.bumpMap, bumpScale: .6, side: THREE.DoubleSide, emissive: '#ffffff', emissiveMap: fa.lit, emissiveIntensity: 0 });
+  applyFacadeAtlas(wallM);
+  wallM.envMapIntensity = .8; w.useEnv(wallM); // camlar gökyüzü/ortam yansıması alsın (duvar mat kaldığı için yansıma yalnız camda görünür)
   wallM.userData.base = .5; NIGHT.mats.push(wallM);
   const roofM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95, side: THREE.DoubleSide });
-  const CH = 180; const chunks = new Map<string, { wp: number[]; wu: number[]; wc: number[]; rp: number[]; rc: number[] }>();
+  const CH = 180; const chunks = new Map<string, { wp: number[]; wu: number[]; wc: number[]; wf: number[]; rp: number[]; rc: number[] }>();
   const col = new THREE.Color();
   for (const b of GEO.bld) {
     const pts = b.p; let cx = 0, cz = 0; for (const [x, z] of pts) { cx += x; cz += z; } cx /= pts.length; cz /= pts.length;
     if (inRect(STATION, cx, cz)) continue; // Kükürtlü Petrol istasyonu buraya kuruluyor
     const key = Math.floor(cx / CH) + ',' + Math.floor(cz / CH);
-    let c = chunks.get(key); if (!c) chunks.set(key, c = { wp: [], wu: [], wc: [], rp: [], rc: [] });
+    let c = chunks.get(key); if (!c) chunks.set(key, c = { wp: [], wu: [], wc: [], wf: [], rp: [], rc: [] });
     const h = b.m ? 9 : b.l * 3 + .6;
-    col.set(FACADES[(rand() * FACADES.length) | 0]); const fr = col.r, fg = col.g, fb = col.b;
+    rand(); const fv = b.m ? 0 : (rand() * 6) | 0; // cami eski düz görünümünde kalır (varyant 0, üstü kubbe)
     // saat yönü kontrolü (dışa bakan normaller için)
     let area = 0; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) area += (pts[j][0] - pts[i][0]) * (pts[j][1] + pts[i][1]);
     const ordered = area > 0 ? pts : [...pts].reverse();
@@ -170,7 +166,7 @@ export function buildCity(w: World, rand: () => number) {
       const [ax, az] = ordered[i], [bx, bz] = ordered[(i + 1) % ordered.length]; const L = Math.hypot(bx - ax, bz - az), u1 = u + L / 3.2, v = h / 3;
       c.wp.push(ax, 0, az, bx, 0, bz, bx, h, bz, ax, 0, az, bx, h, bz, ax, h, az);
       c.wu.push(u, 0, u1, 0, u1, v, u, 0, u1, v, u, v); u = u1;
-      for (let k = 0; k < 6; k++) c.wc.push(fr, fg, fb);
+      for (let k = 0; k < 6; k++) { c.wc.push(1, 1, 1); c.wf.push(fv); }
     }
     const tri = THREE.ShapeUtils.triangulateShape(ordered.map(([x, z]) => new THREE.Vector2(x, z)), []);
     col.set(b.m ? '#d9dde0' : ROOFS[(rand() * ROOFS.length) | 0]);
@@ -180,7 +176,7 @@ export function buildCity(w: World, rand: () => number) {
     if (b.n) w.landmark(cx, cz, h + 4, b.m ? '🕌 ' + b.n : '🏢 ' + b.n, b.m ? '#0f766e' : '#334155');
   }
   for (const c of chunks.values()) {
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(c.wp, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(c.wu, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(c.wc, 3)); g.computeVertexNormals();
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(c.wp, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(c.wu, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(c.wc, 3)); g.setAttribute('aFacade', new THREE.Float32BufferAttribute(c.wf, 1)); g.computeVertexNormals();
     const m = new THREE.Mesh(g, wallM); m.castShadow = true; m.receiveShadow = true; scene.add(m);
     const r = new THREE.BufferGeometry(); r.setAttribute('position', new THREE.Float32BufferAttribute(c.rp, 3)); r.setAttribute('color', new THREE.Float32BufferAttribute(c.rc, 3)); r.computeVertexNormals();
     const rm = new THREE.Mesh(r, roofM); rm.receiveShadow = true; scene.add(rm);

@@ -209,10 +209,33 @@ export function buildCityDetails(w: World) {
       };
       if (v % 2) { glass(16, 330); } else { glass(150, 346); }
       g.fillStyle = lit ? '#ffcf7a' : '#2a3036'; g.fillRect(x + doorL, y + 40, 100, 216); g.fillStyle = lit ? '#000' : '#9aa4ad'; g.fillRect(x + doorL + 80, y + 140, 8, 30);
-      if (!lit) { g.strokeStyle = '#1f2327'; g.lineWidth = 8; g.strokeRect(x + 4, y + 22, 504, 234); g.fillStyle = '#7d858d'; g.fillRect(x, y, 512, 22); for (let k = 0; k < 512; k += 8) { g.fillStyle = '#6a7179'; g.fillRect(x + k, y, 2, 22); } }
+      if (!lit) {
+        g.strokeStyle = '#1f2327'; g.lineWidth = 8; g.strokeRect(x + 4, y + 22, 504, 234);
+        // kepenk kutusu: üstte sarılı kepenk (yatay lameller)
+        g.fillStyle = '#8b929a'; g.fillRect(x, y, 512, 24); g.fillStyle = '#6d747c'; for (let k = 3; k < 24; k += 5) g.fillRect(x, y + k, 512, 2); g.fillStyle = 'rgba(255,255,255,.18)'; g.fillRect(x, y, 512, 2);
+        // kısmen indirilmiş kepenk (varyant 3): vitrinin üst yarısı kapalı
+        if (v === 3) { g.fillStyle = '#a4abb2'; g.fillRect(x + 12, y + 24, 488, 70); g.fillStyle = '#7c848c'; for (let k = 28; k < 94; k += 6) g.fillRect(x + 12, y + k, 488, 2); g.fillStyle = '#5d646b'; g.fillRect(x + 12, y + 92, 488, 4); }
+        // camda çapraz gökyüzü yansıması
+        g.fillStyle = 'rgba(220,235,250,.16)'; g.beginPath(); g.moveTo(x + 150, y + 226); g.lineTo(x + 250, y + 26); g.lineTo(x + 300, y + 26); g.lineTo(x + 200, y + 226); g.fill();
+        // zemin: koyu baza şeridi
+        g.fillStyle = '#4a4f55'; g.fillRect(x, y + 244, 512, 12);
+      }
     }
   };
   const frontTex = canvasTex(1024, 512, g => drawFront(g, false)), frontLit = canvasTex(1024, 512, g => drawFront(g, true));
+  // 19.12 (2. adım): dükkân cephesi roughness: cam vitrin parlak (~0.15), kepenk / çerçeve / baza mat (~0.6–0.75)
+  const frontRough = canvasTex(512, 256, g => {
+    g.fillStyle = 'rgb(160,160,160)'; g.fillRect(0, 0, 512, 256);
+    for (let v = 0; v < 4; v++) {
+      const x = (v % 2) * 256, y = Math.floor(v / 2) * 128;
+      g.fillStyle = 'rgb(40,40,40)';
+      if (v % 2) g.fillRect(x + 8, y + 13, 165, 100); else g.fillRect(x + 75, y + 13, 173, 100);
+      g.fillStyle = 'rgb(55,55,55)'; g.fillRect(x + (v % 2 ? 180 : 20), y + 20, 50, 108); // kapı camı
+      g.fillStyle = 'rgb(120,120,120)'; g.fillRect(x, y, 256, 12); // kepenk kutusu
+      if (v === 3) { g.fillStyle = 'rgb(135,135,135)'; g.fillRect(x + 6, y + 12, 244, 35); }
+    }
+  });
+  frontRough.colorSpace = THREE.NoColorSpace;
   const stripeTex = canvasTex(64, 16, g => { for (let i = 0; i < 4; i++) { g.fillStyle = i % 2 ? '#ffffff' : '#d9d9d9'; g.fillRect(i * 16, 0, 16, 16); } g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(0, 13, 64, 3); }, true);
   const fronts = new Geo(), signs = new Geo(), awn = new Geo(), balc = new Geo(), roofs = new Geo();
   const tanks: { x: number; z: number; r: number; y: number }[] = [];
@@ -276,7 +299,8 @@ export function buildCityDetails(w: World) {
       }
     }
   }
-  const frontM = new THREE.MeshStandardMaterial({ map: frontTex, roughness: .35, metalness: .1, emissive: '#ffffff', emissiveMap: frontLit, emissiveIntensity: 0, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const frontM = new THREE.MeshStandardMaterial({ map: frontTex, roughnessMap: frontRough, roughness: .22, metalness: .18, emissive: '#ffffff', emissiveMap: frontLit, emissiveIntensity: 0, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  frontM.envMapIntensity = .9; w.useEnv(frontM);
   frontM.userData.base = .85; NIGHT.mats.push(frontM);
   const signM = new THREE.MeshStandardMaterial({ map: signTex, roughness: .4, emissive: '#ffffff', emissiveMap: signTex, emissiveIntensity: .05, side: THREE.DoubleSide });
   signM.userData.day = .05; signM.userData.base = .75; NIGHT.mats.push(signM);
@@ -298,6 +322,52 @@ export function buildCityDetails(w: World) {
     for (const m of [pm, tm, lm]) { m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere(); scene.add(m); }
   }
 
+  // 19.12 (2. adım): dar sokaklarda karşıdan karşıya bayrak/flama dizileri (tek birleştirilmiş mesh, 1 çizim)
+  {
+    const fg = new Geo();
+    const strings: { x: number; z: number; dx: number; dz: number; half: number }[] = [];
+    const cand: [number, number][] = [[-72, 19], [-60, 18], [-42, 30], [-42, 40], [-98, 38], [-99, 48], [24.3, 34], [25, 42], [46, 18], [58, 20], [25.3, 72], [-30, 94]];
+    for (const [x, z] of cand) {
+      const ns = nearestSeg(x, z); if (!ns) continue;
+      const t = Math.max(0, Math.min(1, ((x - ns.s.ax) * (ns.s.bx - ns.s.ax) + (z - ns.s.az) * (ns.s.bz - ns.s.az)) / (((ns.s.bx - ns.s.ax) ** 2 + (ns.s.bz - ns.s.az) ** 2) || 1)));
+      strings.push({ x: ns.s.ax + (ns.s.bx - ns.s.ax) * t, z: ns.s.az + (ns.s.bz - ns.s.az) * t, dx: ns.dx, dz: ns.dz, half: ns.s.hw + 2.4 });
+    }
+    const flagTex = canvasTex(256, 64, g => {
+      // sol yarı: Türk bayrağı; sağ yarı: düz beyaz (flamalar köşe rengiyle boyanır)
+      g.fillStyle = '#e30a17'; g.fillRect(0, 0, 128, 64);
+      g.fillStyle = '#fff'; g.beginPath(); g.arc(48, 32, 16, 0, 7); g.fill(); g.fillStyle = '#e30a17'; g.beginPath(); g.arc(53, 32, 12.8, 0, 7); g.fill();
+      g.fillStyle = '#fff'; g.beginPath(); const cx = 72, cy = 32, R1 = 6.5, R2 = 2.7; for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? R2 : R1; const px = cx + Math.cos(a) * rr, py = cy + Math.sin(a) * rr; k ? g.lineTo(px, py) : g.moveTo(px, py); } g.closePath(); g.fill();
+      g.fillStyle = '#ffffff'; g.fillRect(128, 0, 128, 64);
+    });
+    const PEN = ['#e30a17', '#ffffff', '#e30a17', '#f4f1e8'];
+    for (const st of strings) {
+      const nx = -st.dz, nz = st.dx; // yol yönü (dx,dz); karşıya geçiş (nx,nz)
+      const H = 6.6, sag = .7, N = 16;
+      const P = (u: number, y: number): number[] => [st.x + nx * u, y, st.z + nz * u];
+      const yy = (u: number) => H - sag * (1 - (u / st.half) ** 2);
+      // ip
+      for (let k = 0; k < N; k++) {
+        const u0 = -st.half + 2 * st.half * k / N, u1 = -st.half + 2 * st.half * (k + 1) / N;
+        const a = P(u0, yy(u0)), b = P(u1, yy(u1));
+        fg.quad([a[0], a[1] - .025, a[2]], [b[0], b[1] - .025, b[2]], [b[0], b[1] + .025, b[2]], [a[0], a[1] + .025, a[2]], '#3a3a3a', .75, .5, .75, .5);
+      }
+      // flamalar / bayraklar
+      let i = 0;
+      for (let u = -st.half + .6; u < st.half - .6; u += .85, i++) {
+        const top = yy(u) - .03, isFlag = i % 4 === 1;
+        const w = isFlag ? .78 : .5, h = isFlag ? .42 : .62;
+        const a = P(u - w / 2, top), b = P(u + w / 2, top);
+        if (isFlag) fg.quad([a[0], top, a[2]], [b[0], top, b[2]], [b[0], top - h, b[2]], [a[0], top - h, a[2]], '#ffffff', 0, 1, .5, 0);
+        else {
+          const m = P(u, top - h), col = PEN[i % PEN.length];
+          fg.tri([a[0], top, a[2]], [b[0], top, b[2]], m, col, [.75, .5], [.75, .5], [.75, .5]);
+        }
+      }
+    }
+    const fm = fg.mesh(new THREE.MeshStandardMaterial({ map: flagTex, vertexColors: true, roughness: .7, side: THREE.DoubleSide }));
+    if (fm) { fm.name = 'pennants'; scene.add(fm); }
+    console.info('[city] flama dizisi', strings.length);
+  }
   // ===== kaldırım donatıları =====
   const trees: number[][] = [], benches: number[][] = [], bins: number[][] = [], bolls: number[][] = [], shelters: number[][] = [];
   const freeSpot = (x: number, z: number) => !drivableAt(x, z) && !w.polys.solidAt(x, 1, z) && !w.polys.solidAt(x + .7, 1, z) && !w.polys.solidAt(x - .7, 1, z) && !w.polys.solidAt(x, 1, z + .7) && !w.polys.solidAt(x, 1, z - .7);
