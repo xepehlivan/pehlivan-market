@@ -32,6 +32,12 @@ Bu dosya, oyun üzerinde çalışan yapay zekâ ajanı için çalışma talimat�
 - Model yüklenemezse eski prosedürel karakterler kalır; onlara da el ve ayakkabı eklendi.
 - Ölçek (18.12): Kenney karakterleri tombul/büyük kafalı olduğu için CHAR_SCALE 2.66'dan 2.05'e indirildi. Yetişkin ~1.42 m, baretli işçi ~1.69 m; VW Transporter tavanı 1.95 m. İsim etiketi, emoji ve konuşma balonu yükseklikleri ile eldeki aksesuarlar CHAR_RATIO ile aynı oranda küçülür. Ölçeği değiştirmek için yalnızca src/chars.ts içindeki CHAR_SCALE değiştirilir.
 
+## Sokak yüzeyleri (19.12, 1. adım)
+- Asfalt ve kaldırım (kilit taşı) prosedürel PBR: renk + roughness + bump dokusu, dünya koordinatından UV (src/streetmat.ts). Market önü yol/kaldırımları aynı dokuları kullanır.
+- Bordürler: ana caddeler ve kavşak yakınları kırmızı-beyaz boyalı, diğer yerler gri; şeritler dokuyla, geometri artmaz. Market önü kaldırım kenarı ve karşı kaldırım bordürü de kırmızı-beyaz.
+- Rögar kapakları: 724 adet, tek InstancedMesh, kare düzlem + alfa kesme (kapak başına 2 üçgen).
+- Kavşaklarda yaya geçitlerinin gerisinde dur çizgisi.
+
 ## Performans sınırları
 - Aynı anda en fazla 30 yaya animasyonlu. Uzaktakiler basit hareketle ya da animasyonsuz.
 - Kamera görüş alanı dışındakiler çizilmesin.

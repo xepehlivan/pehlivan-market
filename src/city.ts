@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import geo from './geo.json';
 import type { World } from './world';
 import { STATION, inRect } from './places';
+import { asphaltPBR, sidewalkPBR, ASPHALT_TILE, SIDEWALK_TILE } from './streetmat';
 
 type P2 = [number, number];
 interface GeoRoad { w: number; k: string; n?: string; p: P2[] }
@@ -132,11 +133,17 @@ export function buildCity(w: World, rand: () => number) {
     ribbon(asphalt, r.p, r.w / 2); ROAD_HW.push(r.w / 2);
     if (r.w >= 8) ribbon(walk, r.p, r.w / 2 + 2.2);
   }
-  const mk = (arr: number[], color: string, y: number, off: number) => {
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(fixWinding(arr), 3)); g.computeVertexNormals();
-    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color, roughness: .9, polygonOffset: true, polygonOffsetFactor: off, polygonOffsetUnits: off * 2 })); m.position.y = y; m.receiveShadow = true; scene.add(m); return m;
+  const mk = (arr: number[], color: string, y: number, off: number, pbr?: { map: THREE.Texture; roughnessMap: THREE.Texture; bumpMap: THREE.Texture }, tile = 1, bump = 0) => {
+    const g = new THREE.BufferGeometry(); const pos = fixWinding(arr); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals();
+    // dünya koordinatından UV: doku hiçbir yerde esnemez, yol parçaları arasında kesintisiz
+    if (pbr) { const uv: number[] = []; for (let i = 0; i < pos.length; i += 3) uv.push(pos[i] / tile, pos[i + 2] / tile); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); }
+    const mat = pbr
+      ? new THREE.MeshStandardMaterial({ color, map: pbr.map, roughnessMap: pbr.roughnessMap, roughness: 1, bumpMap: pbr.bumpMap, bumpScale: bump, polygonOffset: true, polygonOffsetFactor: off, polygonOffsetUnits: off * 2 })
+      : new THREE.MeshStandardMaterial({ color, roughness: .9, polygonOffset: true, polygonOffsetFactor: off, polygonOffsetUnits: off * 2 });
+    const m = new THREE.Mesh(g, mat); m.position.y = y; m.receiveShadow = true; scene.add(m); return m;
   };
-  mk(walk, '#d9d4cb', .02, -2); mk(asphalt, '#41464c', .03, -3); if (line.length) mk(line, '#f2efe4', .04, -4);
+  // 19.12: asfalt + kaldırım PBR (renk / roughness / bump), bkz. streetmat.ts
+  mk(walk, '#d6d3cc', .02, -2, sidewalkPBR(), SIDEWALK_TILE, .35); mk(asphalt, '#d0d0d0', .03, -3, asphaltPBR(), ASPHALT_TILE, .25); if (line.length) mk(line, '#f2efe4', .04, -4);
   // binalar: parça başına birleştirilmiş duvar + çatı
   const winTex = tex(64, 96, g => {
     g.fillStyle = '#ffffff'; g.fillRect(0, 0, 64, 96);

@@ -6,6 +6,7 @@ import { GEO, NIGHT } from './city';
 import type { World } from './world';
 import { STATION, inRect, inNoDecor } from './places';
 import { drivableAt } from './drivable';
+import { manholeTexture, manholeAlpha } from './streetmat';
 
 type P2 = [number, number];
 const DETAIL_R = 360, BALC_R = 270;
@@ -89,7 +90,7 @@ export function buildCityDetails(w: World) {
   const near = (x: number, z: number, r: number) => Math.hypot(x, z - 40) < r;
 
   // ===== yol çizgileri =====
-  const lines = new Geo(), zebra = new Geo(), curb = new Geo();
+  const lines = new Geo(), zebra = new Geo();
   const WHITE = '#f4f2ea';
   const flatQuad = (g: Geo, x: number, z: number, ux: number, uz: number, len: number, wid: number, y: number, col: string) => {
     const nx = -uz, nz = ux, a = len / 2, b = wid / 2;
@@ -119,27 +120,67 @@ export function buildCityDetails(w: World) {
         const d0 = other + 2.6; if (L < d0 + 3) continue;
         const ux = (qx - j.x) / L, uz = (qz - j.z) / L, nx = -uz, nz = ux, cx = j.x + ux * d0, cz = j.z + uz * d0, hw = r.w / 2 - .4;
         for (let v = -hw + .3; v <= hw - .2; v += 1) flatQuad(zebra, cx + nx * v, cz + nz * v, ux, uz, 3, .55, .05, WHITE);
+        // dur çizgisi: geçidin kavşaktan uzak kenarının ~0.8 m gerisinde, yol boyunca (tek yönlü / dar sokaklarda yarım)
+        const sd = d0 + 1.5 + .8 + .2;
+        if (L > sd + 1) flatQuad(zebra, cx + ux * (sd - d0), cz + uz * (sd - d0), nx, nz, r.w - .9, .32, .05, WHITE);
         zebraN++;
       }
     }
   }
-  // bordürler: kaldırımlı yollarda asfalt kenarında yükseltilmiş taş
+  // bordürler: kaldırımlı yollarda asfalt kenarında yükseltilmiş taş.
+  // 19.12: ~1 m'lik dönüşümlü boya şeritleri dokuyla (geometri eskisi gibi 4 m parçalar → üçgen sayısı artmaz).
+  // Ana caddelerde ve kavşak yakınlarında kırmızı-beyaz (Türkiye), diğer yerlerde yıpranmış gri-açık gri beton.
+  const curbPaint = new Geo(), curbPlain = new Geo();
+  const jDist = (x: number, z: number) => { let bd = 1e9; for (const j of jgrid.get(sk(Math.floor(x / SC), Math.floor(z / SC))) ?? []) bd = Math.min(bd, Math.hypot(j.x - x, j.z - z) - j.r); return bd; };
   for (const r of GEO.roads) {
     if (r.w < 8 || !r.p.some(([x, z]) => near(x, z, 420))) continue;
     const hw = r.w / 2, st = 4;
-    walkRoad(r.p, st, 4.6, (x, z, dx, dz) => {
-      const nx = -dz, nz = dx;
+    walkRoad(r.p, st, 4.6, (x, z, dx, dz, s) => {
+      // walkRoad atlar (kavşak): atlamadan sonra önceki parçayla bağlama
+      const nx = -dz, nz = dx, curb = (r.w >= 10 || jDist(x, z) < 16) ? curbPaint : curbPlain;
+      const a = st / 2 + .02, u0 = (s - a) / 2, u1 = (s + a) / 2; // doku 2 m'de bir tekrar = 1 m kırmızı + 1 m beyaz
       for (const sd of [-1, 1]) {
-        const o = hw * sd, ox = x + nx * o, oz = z + nz * o, a = st / 2 + .02, k = sd * .24;
+        const o = hw * sd, ox = x + nx * o, oz = z + nz * o, k = sd * .24;
         const p0 = [ox - dx * a, 0, oz - dz * a], p1 = [ox + dx * a, 0, oz + dz * a];
         const t0 = [p0[0], .15, p0[2]], t1 = [p1[0], .15, p1[2]], b0 = [p0[0] + nx * k, .15, p0[2] + nz * k], b1 = [p1[0] + nx * k, .15, p1[2] + nz * k];
-        curb.quad(p0, p1, t1, t0, '#9d9a93'); curb.quad(t0, t1, b1, b0, '#c9c5bd');
+        curb.quad(p0, p1, t1, t0, '#d8d8d8', u0, 0, u1, 1); curb.quad(t0, t1, b1, b0, '#ffffff', u0, 0, u1, 1);
       }
     });
   }
+  const curbStripe = (c0: string, c1: string) => { const cv = document.createElement('canvas'); cv.width = 16; cv.height = 4; const g = cv.getContext('2d')!; g.fillStyle = c0; g.fillRect(0, 0, 8, 4); g.fillStyle = c1; g.fillRect(8, 0, 8, 4); const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.NearestFilter; return t; };
+  for (const [g, t] of [[curbPaint, curbStripe('#c23a30', '#eeeadf')], [curbPlain, curbStripe('#aaa79f', '#cfccc4')]] as [Geo, THREE.Texture][]) {
+    const m = g.mesh(new THREE.MeshStandardMaterial({ map: t, vertexColors: true, roughness: .86, side: THREE.DoubleSide })); if (m) scene.add(m);
+  }
   const lineM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .7, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -12 });
   for (const g of [lines, zebra]) { const m = g.mesh(lineM); if (m) scene.add(m); }
-  const cm = curb.mesh(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9, side: THREE.DoubleSide })); if (cm) scene.add(cm);
+
+  // rögar kapakları: her ~30 m'de bir, şerit ortası / yol kenarı; tek InstancedMesh (1 çizim)
+  {
+    const spots: [number, number, number][] = [];
+    for (const r of GEO.roads) {
+      if (!r.p.some(([x, z]) => near(x, z, 460))) continue;
+      let s = 0, next = 12 + rnd() * 14;
+      for (let i = 1; i < r.p.length; i++) {
+        const [ax, az] = r.p[i - 1], [bx, bz] = r.p[i]; const L = Math.hypot(bx - ax, bz - az); if (L < .01) continue; const dx = (bx - ax) / L, dz = (bz - az) / L, nx = -dz, nz = dx;
+        while (next < s + L) {
+          const t = next - s, lane = (spots.length % 3 === 2) ? 0 : (spots.length % 2 ? 1 : -1) * r.w * .25;
+          const x = ax + dx * t + nx * lane, z = az + dz * t + nz * lane;
+          if (!nearJunction(x, z, 5) && !spots.some(([px, pz]) => Math.hypot(px - x, pz - z) < 9)) spots.push([x, z, Math.atan2(dx, dz)]);
+          next += 26 + rnd() * 9;
+        }
+        s += L;
+      }
+    }
+    // market önü (1. Orhan Sk., süslenmeyen bölge): karşı şeritte, vanların yanında görünsün
+    for (const [x, z] of [[-6.5, 15.6], [9.5, 18.9], [-21, 15.2], [24, 16.4]] as P2[]) spots.push([x, z, Math.PI / 2]);
+    const geo = new THREE.PlaneGeometry(.74, .74); geo.rotateX(-Math.PI / 2); // kare düzlem + alfa kesme: kapak başına 2 üçgen
+    const mt = manholeTexture();
+    const im = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ map: mt, alphaMap: manholeAlpha(), alphaTest: .5, color: '#b8b8b8', roughness: .62, metalness: .55, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }), spots.length);
+    const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), P = new THREE.Vector3();
+    spots.forEach(([x, z, ry], i) => { Q.setFromAxisAngle(up, ry); P.set(x, .036, z); im.setMatrixAt(i, M.compose(P, Q, one)); });
+    im.receiveShadow = true; im.name = 'manholes'; scene.add(im);
+    console.info('[city] rögar kapağı', spots.length);
+  }
 
   // ===== binalar: vitrinler, tabelalar, tenteler, balkonlar, çatılar =====
   const SHOPS: [string, string][] = [['YILDIZ FIRIN', '#c0392b'], ['ŞİFA ECZANESİ', '#d7263d'], ['ÖZ KASAP', '#8e1b1b'], ['GÜZEL KUAFÖR', '#8338ec'], ['ÇINAR KIRTASİYE', '#1d4ed8'],

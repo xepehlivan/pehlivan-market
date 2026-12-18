@@ -6,6 +6,7 @@ import { STATION } from './places';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { asphaltPBR, sidewalkPBR, redWhiteCurbMat, ASPHALT_TILE, SIDEWALK_TILE } from './streetmat';
 
 export interface AABB { minX: number; maxX: number; minZ: number; maxZ: number }
 export interface MapRect { x: number; z: number; w: number; d: number; c: string }
@@ -859,9 +860,26 @@ export class World {
     this.colliders.push({ minX: B.minX - 5, maxX: B.minX, minZ: B.minZ - 5, maxZ: B.maxZ + 5 }, { minX: B.maxX, maxX: B.maxX + 5, minZ: B.minZ - 5, maxZ: B.maxZ + 5 },
       { minX: B.minX, maxX: B.maxX, minZ: B.minZ - 5, maxZ: B.minZ }, { minX: B.minX, maxX: B.maxX, minZ: B.maxZ, maxZ: B.maxZ + 5 });
   }
+  // 19.12 sokak PBR: şehir yollarıyla aynı dokular (streetmat.ts), dünya ölçeğinde tekrar
+  private asphaltP?: ReturnType<typeof asphaltPBR>; private paveP?: ReturnType<typeof sidewalkPBR>;
+  private asphaltMat() {
+    const t = this.asphaltP ??= asphaltPBR();
+    const m = new THREE.MeshStandardMaterial({ color: '#d0d0d0', map: t.map, roughnessMap: t.roughnessMap, roughness: 1, bumpMap: t.bumpMap, bumpScale: .25 });
+    m.onBeforeCompile = shader => {
+      // düzlem UV'si yerine dünya XZ: şehir asfaltıyla aynı ölçek ve yön
+      shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n  { vec4 wp = modelMatrix * vec4(position, 1.0); vMapUv = wp.xz / ' + ASPHALT_TILE.toFixed(1) + '; vRoughnessMapUv = vMapUv; vBumpMapUv = vMapUv; }');
+    };
+    return m;
+  }
+  private pavingMat(w: number, d: number) {
+    const t = this.paveP ??= sidewalkPBR();
+    const cl = (x: THREE.Texture) => { const c = x.clone(); c.repeat.set(w / SIDEWALK_TILE, d / SIDEWALK_TILE); c.needsUpdate = true; return c; };
+    return new THREE.MeshStandardMaterial({ color: '#d6d3cc', map: cl(t.map), roughnessMap: cl(t.roughnessMap), roughness: 1, bumpMap: cl(t.bumpMap), bumpScale: .35 });
+  }
   /** Orhan Sokak: market önü dar sokak, yaya geçidi ve karşıdaki toprak otopark */
   private street() {
-    this.box(60, .14, 1.35, '#bdb7ac', 0, .07, 10.85, { cast: false });
+    this.box(60, .14, 1.35, this.pavingMat(60, 1.35), 0, .07, 10.85, { cast: false });
+    this.box(60, .145, .03, redWhiteCurbMat(60), 0, .07, 11.535, { cast: false }); // yola bakan kenar: kırmızı-beyaz bordür boyası
     for (let i = 0; i < 9; i++) this.plane(3, .5, mat('#f6f6f2'), 0, .05, 11.4 + i * 1.12);
     // marketin karşısındaki yol: iki araç yan yana geçebilsin diye güneye doğru genişletildi (z 18.75 → 21.3)
     const asphaltTex = canvasTex(256, 256, (g, w) => {
@@ -873,9 +891,11 @@ export class World {
       }
       g.fillStyle = 'rgba(255,255,255,0.22)'; g.fillRect(0, w * 0.48, w * 0.45, 5);
     }, 10, 1);
-    const ext = this.plane(64, 2.7, new THREE.MeshStandardMaterial({ map: asphaltTex, roughness: .72, metalness: .08, envMapIntensity: .6 }), 0, .031, 20.0); ext.renderOrder = 0;
-    const sw = this.plane(28.6, 1.6, mat('#c9c3b8'), 0, .045, 22.1); sw.receiveShadow = true;
-    const kerb = this.box(28.6, .14, .18, '#bdb7ac', 0, .07, 21.35, { cast: false }); void kerb;
+    void asphaltTex;
+    const ext = this.plane(64, 2.7, this.asphaltMat(), 0, .031, 20.0); ext.renderOrder = 0;
+    const sw = this.plane(28.6, 1.6, this.pavingMat(28.6, 1.6), 0, .045, 22.1); sw.receiveShadow = true;
+    // karşı kaldırım bordürü: kırmızı-beyaz boyalı taşlar (~1 m)
+    this.box(28.6, .14, .18, redWhiteCurbMat(28.6), 0, .07, 21.35, { cast: false });
     const dirt = canvasTex(128, 128, (g, w) => { g.fillStyle = '#9b8466'; g.fillRect(0, 0, w, w); for (let i = 0; i < 900; i++) { g.fillStyle = i % 3 ? '#8a7457' : '#ab9576'; g.fillRect(Math.random() * w, Math.random() * w, 2, 2); } }, 6, 4);
     const lot = this.plane(28, 14.6, new THREE.MeshStandardMaterial({ map: dirt, roughness: 1, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -10 }), 0, .05, 30.2);
     lot.renderOrder = 1;
