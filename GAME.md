@@ -102,3 +102,14 @@ Meshy ücretsiz plan modelleri CC BY 4.0 lisanslıdır. Oyunda görünür bir ye
 - Dokunulmayanlar: kapı panelleri, `facadeHide`, `marketUpper`, gece malzemeleri (`NIGHT`), şeffaflar, çarpışma kutuları. Kamera ışını için `blockers` listesindeki birleşen nesneler sahnede görünmez olarak kalır (ışın testi görünmezliği dikkate almaz), çizilmez.
 - Ölçüm (yerel, market önü): mobil çizim çağrısı 580 → 437, üçgen 649.155 → 649.370; masaüstü 574 → 438, üçgen 691.228 → 689.113. 0 hata.
 - Yedek: `yedek-perf-chunk-oncesi` (fd690ba).
+
+## Sokak gerçekçiliği 5. adım: sokak ve market içi ambiyansı (19.12)
+- `src/audio.ts` içine `Ambience` eklendi; mevcut `AudioContext` ve ana kazancı kullanır, ses dosyası yoktur, mevcut efektler (korna, kapı, radyo…) aynı kaldı.
+- Dışarısı: 3 sn'lik pembe gürültü döngüsü, alçak geçiren filtreden (380 Hz) geçen hafif şehir uğultusu; gece yaklaşık %45 kısılır. Gündüz dışarıda 3,5–9,5 sn arayla 2–4 kısa sinüs kuş cıvıltısı (rastgele sağ/sol), gece kuş yok.
+- Market içi (`zone === 'in'`): dış uğultu ve kuşlar söner, daha boğuk (160 Hz) oda/klima tonu + 100 Hz dolap uğultusu açılır; geçişler `setTargetAtTime` ile yumuşak (~1–2 sn).
+- Başlangıç: yalnız kullanıcı hareketinden sonra ("Markete gir" düğmesi ya da oyuna girdikten sonraki ilk dokunuş/tuş). Giriş ekranında hiç AudioContext oluşmaz.
+- Ses düğmesi zaten vardı: masaüstünde sağ üstteki 🔊 (`#btnSound`, M tuşu), mobilde ☰ menüsündeki "🔊 Ses". Ambiyans aynı düğmeye ve `pm3_sound` tercihine bağlı; kayıtlı kapalı tercihle açılışta menü yazısı da 🔇 gösterir.
+- Sekme arka plana geçince ses kısılır ve AudioContext askıya alınır (`suspended`), geri dönünce devam eder. Çıkışta (giriş ekranı) ambiyans susar.
+- Kalıcı düğüm sayısı az (1 gürültü kaynağı, 2 filtre, 3 kazanç, 1 osilatör); kuşlar bitince serbest kalır. Çizime etkisi yok.
+- Ölçüm (yerel, market önü, aynı anda): 4. adım kodu mobil 442, 5. adım kodu 443 çizim çağrısı; masaüstü ikisinde de 444. 0 hata, otomatik oynatma uyarısı yok.
+- Yedek: `yedek-ses-ambiyans-oncesi` (53028c2).

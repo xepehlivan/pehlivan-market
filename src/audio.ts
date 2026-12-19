@@ -4,6 +4,10 @@ export class Audio {
   enabled = localStorage.getItem('pm3_sound') !== '0';
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
+  // 5. adım: ambiyans aynı AudioContext ve ana kazancı kullanır
+  get context() { return this.ctx; }
+  get masterNode() { return this.master; }
+  ensureCtx() { return this.ensure(); }
   private ensure() {
     if (!this.ctx) {
       const C = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -65,5 +69,79 @@ export class Audio {
       case 'door': this.tone(180, 0, .35, 'sine', .2, 120); break;
       case 'coin': this.tone(988, 0, .08, 'square', .25); this.tone(1319, .07, .2, 'square', .25); break;
     }
+  }
+}
+
+// ---- 5. adım (19.12): prosedürel sokak / market içi ambiyansı (ses dosyası yok) ----
+// Tek döngülü gürültü tamponu iki yoldan geçer: dışarı = alçak geçiren şehir uğultusu, içerisi = daha boğuk dolap/klima uğultusu + oda tonu.
+// Bölge değişince kazançlar setTargetAtTime ile yumuşak geçer. Kuş cıvıltıları yalnız gündüz dışarıda, kısa süreli osilatörlerle seyrek çalınır.
+export class Ambience {
+  private amb: GainNode | null = null;
+  private outG: GainNode | null = null;
+  private inG: GainNode | null = null;
+  private inside = false; private night = 0;
+  private nextBird = 0; private chirps = 0;
+  private bg = false; private active = true;
+  constructor(private audio: Audio) {}
+  get started() { return !!this.amb; }
+  get state() { return this.audio.context?.state ?? 'none'; }
+  get info() { return { started: this.started, state: this.state, inside: this.inside, night: +this.night.toFixed(2), chirps: this.chirps, enabled: this.audio.enabled, ambGain: this.amb ? +this.amb.gain.value.toFixed(3) : null, outGain: this.outG ? +this.outG.gain.value.toFixed(3) : null, inGain: this.inG ? +this.inG.gain.value.toFixed(3) : null }; }
+  /** Kullanıcı hareketiyle (giriş düğmesi / ilk dokunuş) çağrılır; AudioContext ancak o zaman oluşur. */
+  start() {
+    if (this.amb) { this.sync(); return; }
+    const ctx = this.audio.ensureCtx(); if (!ctx || !this.audio.masterNode) return;
+    const len = Math.floor(ctx.sampleRate * 3), buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+    let b0 = 0, b1 = 0, b2 = 0;
+    for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; b0 = .99765 * b0 + w * .099046; b1 = .963 * b1 + w * .2965164; b2 = .57 * b2 + w * 1.0526913; d[i] = (b0 + b1 + b2 + w * .1848) * .11; }
+    // döngü dikişini yumuşat
+    const fade = Math.floor(ctx.sampleRate * .05); for (let i = 0; i < fade; i++) { const k = i / fade; d[i] = d[i] * k + d[len - fade + i] * (1 - k); }
+    const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true; src.loopStart = fade / ctx.sampleRate;
+    this.amb = ctx.createGain(); this.amb.gain.value = 0; this.amb.connect(this.audio.masterNode);
+    const lpOut = ctx.createBiquadFilter(); lpOut.type = 'lowpass'; lpOut.frequency.value = 380; lpOut.Q.value = .5;
+    this.outG = ctx.createGain(); this.outG.gain.value = 0;
+    src.connect(lpOut); lpOut.connect(this.outG); this.outG.connect(this.amb);
+    const lpIn = ctx.createBiquadFilter(); lpIn.type = 'lowpass'; lpIn.frequency.value = 160; lpIn.Q.value = .7;
+    this.inG = ctx.createGain(); this.inG.gain.value = 0;
+    src.connect(lpIn); lpIn.connect(this.inG); this.inG.connect(this.amb);
+    const hum = ctx.createOscillator(); hum.type = 'sine'; hum.frequency.value = 100; // dolap motoru uğultusu (şebeke 50 Hz'in 2. harmoniği)
+    const humG = ctx.createGain(); humG.gain.value = .22; hum.connect(humG); humG.connect(this.inG); hum.start();
+    src.start();
+    this.nextBird = ctx.currentTime + 2.5;
+    this.sync();
+  }
+  setEnv(inside: boolean, night: number) { if (inside === this.inside && Math.abs(night - this.night) < .01) return; this.inside = inside; this.night = night; this.sync(); }
+  setMuted() { this.sync(); }
+  /** Giriş ekranındayken (oyuncu yokken) ambiyans susar. */
+  setActive(a: boolean) { if (a !== this.active) { this.active = a; this.sync(); } }
+  setBackground(bg: boolean) {
+    this.bg = bg; const ctx = this.audio.context; if (!ctx) return;
+    if (bg) { this.sync(); window.setTimeout(() => { if (this.bg && ctx.state === 'running') void ctx.suspend().catch(() => {}); }, 700); }
+    else { this.sync(); if (ctx.state === 'suspended') void ctx.resume().catch(() => {}); }
+  }
+  private sync() {
+    if (!this.amb || !this.outG || !this.inG) return;
+    const ctx = this.audio.context!, t = ctx.currentTime;
+    const on = this.audio.enabled && !this.bg && this.active ? 1 : 0;
+    const day = 1 - Math.min(1, this.night);
+    this.amb.gain.setTargetAtTime(on, t, .25);
+    this.outG.gain.setTargetAtTime(this.inside ? 0 : .34 * (.55 + .45 * day), t, .8);
+    this.inG.gain.setTargetAtTime(this.inside ? .42 : 0, t, .8);
+  }
+  /** Oyun döngüsünden çağrılır; kuşları zamanlar (kare başına maliyeti yok denecek kadar az). */
+  update() {
+    if (!this.amb || this.bg || !this.audio.enabled || this.inside || this.night > .45) return;
+    const ctx = this.audio.context!; if (ctx.state !== 'running') return;
+    const t = ctx.currentTime; if (t < this.nextBird) return;
+    this.nextBird = t + 3.5 + Math.random() * 6;
+    const n = 2 + Math.floor(Math.random() * 3), base = 2600 + Math.random() * 1500, pan = Math.random() * 1.2 - .6;
+    const p = ctx.createStereoPanner ? ctx.createStereoPanner() : null; if (p) { p.pan.value = pan; p.connect(this.amb); }
+    for (let i = 0; i < n; i++) {
+      const s = t + .05 + i * (.11 + Math.random() * .05), dur = .07 + Math.random() * .05;
+      const o = ctx.createOscillator(); o.type = 'sine';
+      o.frequency.setValueAtTime(base * (.92 + Math.random() * .1), s); o.frequency.exponentialRampToValueAtTime(base * (1.15 + Math.random() * .2), s + dur * .6); o.frequency.exponentialRampToValueAtTime(base * .95, s + dur);
+      const g = ctx.createGain(); g.gain.setValueAtTime(.0001, s); g.gain.exponentialRampToValueAtTime(.05, s + .015); g.gain.exponentialRampToValueAtTime(.0001, s + dur);
+      o.connect(g); g.connect(p ?? this.amb); o.start(s); o.stop(s + dur + .03);
+    }
+    this.chirps++;
   }
 }

@@ -8,7 +8,7 @@ import { World, isInsideMarket, mat, FRONT_DOORS } from './world';
 import { Avatar, Npc } from './avatar';
 import { loadChars } from './chars';
 import { Net, localPlayers, type PosMsg, type PresenceMeta, type NetMode, type ConnState } from './net';
-import { Audio } from './audio';
+import { Audio, Ambience } from './audio';
 import { Vehicle, VEH_NAMES, updateVehicleBeams, type VehKind } from './vehicles';
 import { missionFor, BADGES, type Mission, type Obj } from './missions';
 import { route, streetName, trafficRoads } from './route';
@@ -41,6 +41,10 @@ world.initEnvironment(renderer);
 const scene = world.scene;
 const camera = new THREE.PerspectiveCamera(60, 1, .2, 2200);
 const audio = new Audio();
+const ambience = new Ambience(audio);
+// 5. adım: ambiyans yalnız kullanıcı hareketinden sonra başlar (otomatik oynatma engeline takılmaz)
+const ambStart = () => { if (me) ambience.start(); };
+addEventListener('pointerdown', ambStart, { passive: true }); addEventListener('keydown', ambStart); addEventListener('touchend', ambStart, { passive: true });
 world.onDoor = () => audio.play('door');
 
 // Post-processing: masaüstünde yumuşak bloom (sokak lambaları, farlar, sirenler, tabelalar parlar)
@@ -722,8 +726,8 @@ function setPanel(open: boolean) {
   if (open) renderPanel();
 }
 function togglePanel() { setPanel($('panel').classList.contains('closed')); }
-function toggleSound() { const on = audio.toggle(); $('btnSound').textContent = on ? '🔊' : '🔇'; $('menuSound').textContent = (on ? '🔊' : '🔇') + ' Ses'; toast(on ? 'Ses açık' : 'Ses kapalı', 1200); }
-$('btnPanel').onclick = togglePanel; $('btnCam').onclick = cycleCam; $('btnSound').onclick = toggleSound; $('btnSound').textContent = audio.enabled ? '🔊' : '🔇';
+function toggleSound() { const on = audio.toggle(); ambience.start(); ambience.setMuted(); $('btnSound').textContent = on ? '🔊' : '🔇'; $('menuSound').textContent = (on ? '🔊' : '🔇') + ' Ses'; toast(on ? 'Ses açık' : 'Ses kapalı', 1200); }
+$('btnPanel').onclick = togglePanel; $('btnCam').onclick = cycleCam; $('btnSound').onclick = toggleSound; $('btnSound').textContent = audio.enabled ? '🔊' : '🔇'; $('menuSound').textContent = (audio.enabled ? '🔊' : '🔇') + ' Ses';
 $('btnOnline').onclick = () => { setPanel(true); ($('tabs').querySelector('[data-t=players]') as HTMLButtonElement).click(); };
 $('btnExit').onclick = () => { void logout(); };
 for (const b of document.querySelectorAll<HTMLButtonElement>('#emotes button')) b.onclick = () => emote(b.dataset.emote!);
@@ -785,13 +789,15 @@ $('loginForm').addEventListener('submit', async e => {
   localStorage.setItem('pm3_world', 'osm1');
   world.collide(P);
   $('login').classList.add('hide'); $('hud').classList.remove('hide');
+  ambience.setActive(true); ambience.start();
   await net.join(metaOf()); persist(true);
   me.active = []; renderAll(); nextCallAt = performance.now() + 2500;
   toast('Hoş geldin ' + name + '! Hacı Pehlivan birazdan arayacak 📞', 3500, true);
 });
-async function logout() { if (!me) return; if (driving) exitVehicle(); persist(true); working = null; await net.leave(); me = null; hero.group.visible = false; for (const p of peers.values()) p.av.dispose(); peers.clear(); ms = null; renderObj(); $('hud').classList.add('hide'); $('login').classList.remove('hide'); renderKnown(); }
+async function logout() { if (!me) return; ambience.setActive(false); // çıkışta ambiyans susar
+  if (driving) exitVehicle(); persist(true); working = null; await net.leave(); me = null; hero.group.visible = false; for (const p of peers.values()) p.av.dispose(); peers.clear(); ms = null; renderObj(); $('hud').classList.add('hide'); $('login').classList.remove('hide'); renderKnown(); }
 addEventListener('pagehide', () => { if (me) persist(true); });
-document.addEventListener('visibilitychange', () => { if (document.hidden && me) persist(true); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && me) persist(true); ambience.setBackground(document.hidden); });
 
 // ---------- Minimap ----------
 const mm = $<HTMLCanvasElement>('minimap'), mg = mm.getContext('2d')!; const cityMap = cityMapCanvas();
@@ -950,6 +956,7 @@ function loop(now: number) {
   const head = new THREE.Vector3(P.x, 1.55, P.z);
   if (driving) zone = 'out';
   const inZone = zone === 'in';
+  if (me) { ambience.setEnv(inZone, world.night); ambience.update(); }
   world.marketUpper.visible = !(me && inZone);
   world.setInside(!!(me && inZone));
   if (!me) { intro += dt * .05; camPos.set(Math.sin(intro) * 46, 24, 12 + Math.cos(intro) * 46); if (camPos.z < 24) camPos.z = 24 + (24 - camPos.z) * .2; camera.position.lerp(camPos, .04); camera.lookAt(0, 4, 8); }
@@ -1049,4 +1056,4 @@ async function checkVersion() {
 void checkVersion(); setInterval(checkVersion, 90000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) void checkVersion(); });
 requestAnimationFrame(loop);
-(window as unknown as { __pm: unknown }).__pm = { catQ, VET,  life,  get ms() { return ms; }, startMission, missionFor, callBoss, crash, callPolice, npcs, get police() { return police; }, get tutOpen() { return tutOpen; }, setClock: (c: number | null) => { clockOverride = c; dayT = 0; }, resetCd: () => { crashCd = 0; }, addXp, spawnKid, get kid() { return kid; }, traffic, scene, get zone() { return zone; }, get fading() { return fading; }, passDoor, DOORS, nearDoor, world, players, peers, get me() { return me; }, P, vehicles, get driving() { return driving; }, custs, locals, enterVehicle, exitVehicle, talk, drv, renderer, composer, bloomPass, get yaw() { return yaw; }, set yaw(v: number) { yaw = v; }, set pitch(v: number) { pitch = v; } };
+(window as unknown as { __pm: unknown }).__pm = { audio, ambience,  catQ, VET,  life,  get ms() { return ms; }, startMission, missionFor, callBoss, crash, callPolice, npcs, get police() { return police; }, get tutOpen() { return tutOpen; }, setClock: (c: number | null) => { clockOverride = c; dayT = 0; }, resetCd: () => { crashCd = 0; }, addXp, spawnKid, get kid() { return kid; }, traffic, scene, get zone() { return zone; }, get fading() { return fading; }, passDoor, DOORS, nearDoor, world, players, peers, get me() { return me; }, P, vehicles, get driving() { return driving; }, custs, locals, enterVehicle, exitVehicle, talk, drv, renderer, composer, bloomPass, get yaw() { return yaw; }, set yaw(v: number) { yaw = v; }, set pitch(v: number) { pitch = v; } };
