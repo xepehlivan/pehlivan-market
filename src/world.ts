@@ -23,6 +23,10 @@ export const MARKET_MODEL_CONFIG = {
 };
 /** Ön cephe kenar kapıları (dünya x): sol köşeye yakın sol kapı, GLB'deki kapı/basamak hizasındaki sağ kapı. Ortadan giriş yok. */
 export const FRONT_DOORS = { left: -12.4, right: 11.2 };
+/** Sağ yan duvar arka köşedeki şifreli apartman giriş kapısı (şifre: 493) ve çatı terası etkileşim noktaları */
+export const APT_DOOR = { x: 14.0, z: -8.6, outX: 15.1, outZ: -8.6 };
+export const ROOF_BBQ = { x: -2.6, z: -1.8 };
+export const ROOF_EXIT = { x: 8.6, z: -5.4 };
 export const BOUNDS = { minX: -540, maxX: 540, minZ: -540, maxZ: 540 };
 export const isInsideMarket = (x: number, z: number) => x > MARKET.minX && x < MARKET.maxX && z > MARKET.minZ && z < MARKET.maxZ;
 
@@ -78,6 +82,12 @@ export class World {
   blockers: THREE.Object3D[] = [];
   mapRects: MapRect[] = [];
   marketUpper = new THREE.Group();
+  roofY = 14.4;
+  roofGroup = new THREE.Group();
+  private bbqEmberMat: THREE.MeshStandardMaterial | null = null;
+  private bbqMeatGroup = new THREE.Group();
+  private bbqSmoke: { m: THREE.Mesh; phase: number; ox: number; oz: number }[] = [];
+  private bbqState: 'off' | 'lit' | 'cooking' | 'ready' = 'off';
   sun!: THREE.DirectionalLight;
   doors: Door[] = [];
   onDoor?: () => void;
@@ -99,7 +109,7 @@ export class World {
     s.fog = new THREE.FogExp2('#d8e5f2', 0.0024);
     s.background = new THREE.Color('#a9cbee');
     this.sky(); this.lights(); buildCity(this, () => this.rand()); streetFurniture(this); buildCityDetails(this); this.street();
-    this.market(); this.exterior(); this.missionsOutside(); this.decor(); this.boundary();
+    this.market(); this.apartmentAndRoof(); this.exterior(); this.missionsOutside(); this.decor(); this.boundary();
     s.add(this.marketUpper);
     this.validate();
     this.loadMarketModel();
@@ -147,6 +157,17 @@ export class World {
       for (const o of this.facadeHide) o.visible = false;
       this.facadeLoaded = true;
       this.interiorGroup.visible = this.facadeInside;
+      // GLB'nin gerçek yüksekliğini ölçüp çatı terasını tam üstüne oturt
+      model.updateMatrixWorld(true);
+      const bb = new THREE.Box3().setFromObject(model);
+      if (Number.isFinite(bb.max.y) && bb.max.y > 10 && bb.max.y < 60) {
+        this.roofY = +(bb.max.y - 0.15).toFixed(2);
+        this.roofGroup.position.y = this.roofY;
+      }
+      // GLB sağ yan duvarının gerçek dış yüzünü yakalamak için yalnızca sağ duvarı hizala
+      if (Number.isFinite(bb.max.x) && bb.max.x > 10 && bb.max.x < 18) {
+        this.aptDoorGroup.position.x = bb.max.x + 0.04;
+      }
     }, undefined, err => { console.warn('[world] market modeli yüklenemedi, prosedürel bina kullanılıyor', err); });
   }
   facadeHide: THREE.Object3D[] = [];
@@ -162,6 +183,221 @@ export class World {
     if (this.facadeLoaded) for (const o of this.facadeHide) o.visible = inside;
     this.interiorGroup.visible = inside || !this.facadeLoaded;
   }
+  private aptDoorGroup = new THREE.Group();
+  setBbqState(state: 'off' | 'lit' | 'cooking' | 'ready') {
+    this.bbqState = state;
+    if (this.bbqEmberMat) {
+      this.bbqEmberMat.emissiveIntensity = state === 'off' ? 0.05 : state === 'lit' ? 1.8 : state === 'cooking' ? 2.6 : 1.5;
+      this.bbqEmberMat.color.set(state === 'off' ? '#2c2826' : '#ff5511');
+    }
+    this.bbqMeatGroup.visible = state === 'cooking' || state === 'ready';
+    this.bbqMeatGroup.traverse(o => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh && m.userData.isMeat) {
+        (m.material as THREE.MeshStandardMaterial).color.set(state === 'ready' ? '#6e3418' : '#b8422b');
+      }
+    });
+  }
+  roofCollide(p: { x: number; z: number }, r = 0.35) {
+    // Çatı korkuluk sınırları
+    p.x = Math.max(-12.2 + r, Math.min(12.2 - r, p.x));
+    p.z = Math.max(-8.2 + r, Math.min(8.2 - r, p.z));
+    // Merdiven kulübesi, mangal ve masa çarpışmaları
+    const boxes: AABB[] = [
+      { minX: 7.4, maxX: 11.4, minZ: -7.8, maxZ: -5.5 }, // merdiven kulübesi gövdesi (kapısı açıkta)
+      { minX: ROOF_BBQ.x - 0.9, maxX: ROOF_BBQ.x + 0.9, minZ: ROOF_BBQ.z - 0.55, maxZ: ROOF_BBQ.z + 0.55 },
+      { minX: 1.5, maxX: 4.9, minZ: -2.4, maxZ: -0.4 }, // teras masası
+    ];
+    for (const c of boxes) {
+      const nx = Math.max(c.minX, Math.min(p.x, c.maxX)), nz = Math.max(c.minZ, Math.min(p.z, c.maxZ));
+      const dx = p.x - nx, dz = p.z - nz, d2 = dx * dx + dz * dz;
+      if (d2 >= r * r) continue;
+      if (d2 > 1e-8) { const d = Math.sqrt(d2), k = (r - d) / d; p.x += dx * k; p.z += dz * k; }
+      else { p.z = c.maxZ + r; }
+    }
+  }
+  /** Sağ yan duvar arka köşedeki şifreli apartman giriş kapısı (493) ve Bursa manzaralı çatı mangal terası */
+  private apartmentAndRoof() {
+    // --- 1. Dışarıdaki apartman giriş kapısı (sağ yan duvar, z=-8.6) ---
+    const ag = this.aptDoorGroup;
+    ag.position.set(APT_DOOR.x + 0.04, 0, APT_DOOR.z);
+    const frameM = mat('#232931', { roughness: .42, metalness: .5 });
+    const doorBgM = mat('#36414d', { roughness: .35, metalness: .35 });
+    const glassM = new THREE.MeshStandardMaterial({ color: '#8ab4cc', roughness: .15, metalness: .35, emissive: '#ffdf9e', emissiveIntensity: .12 });
+    glassM.userData.day = .08; glassM.userData.base = .65; NIGHT.mats.push(glassM);
+
+    // Kasa + kapı + ferforje cam
+    const putA = (w: number, h: number, d: number, m: THREE.Material | string, lx: number, y: number, lz: number) => {
+      const b = this.box(w, h, d, m, lx, y, lz, { parent: ag, cast: false }); return b;
+    };
+    putA(.18, 2.75, 1.55, frameM, 0, 1.38, 0);
+    putA(.22, 2.6, 1.32, doorBgM, .02, 1.3, 0);
+    putA(.24, 1.5, .86, glassM, .04, 1.55, 0);
+    for (let k = -2; k <= 2; k++) putA(.26, 1.5, .04, frameM, .05, 1.55, k * .18);
+    // Kapı kolu
+    putA(.08, .28, .05, '#d4af37', .15, 1.12, .48);
+    // Üst küçük sundurma + apartman ışığı
+    putA(.78, .12, 1.85, frameM, .34, 2.82, 0);
+    const lampM = new THREE.MeshStandardMaterial({ color: '#fff8de', emissive: '#ffd580', emissiveIntensity: .3, toneMapped: false });
+    lampM.userData.day = .2; lampM.userData.base = 2.0; NIGHT.mats.push(lampM);
+    putA(.18, .06, .55, lampM, .36, 2.73, 0);
+    // Şifreli diyafon tuş takımı (yeşil LED)
+    putA(.08, .38, .22, '#1f2937', .12, 1.32, -.92);
+    const ledM = new THREE.MeshStandardMaterial({ color: '#22c55e', emissive: '#22c55e', emissiveIntensity: 1.4, toneMapped: false });
+    putA(.04, .05, .10, ledM, .16, 1.44, -.92);
+    putA(.03, .16, .14, '#cbd5e1', .16, 1.28, -.92);
+    // Apartman tabelası
+    const aptSign = signPlane('APARTMAN GİRİŞİ', 1.9, .40, '#1e3a5f', '#ffffff');
+    aptSign.position.set(.74, 3.06, 0); aptSign.rotation.y = Math.PI / 2;
+    ag.add(aptSign);
+    this.scene.add(ag);
+    this.mergeAptDoor();
+
+    // --- 2. Çatı Terası (Bursa & Uludağ panoramik manzaralı mangal alanı) ---
+    const rg = this.roofGroup;
+    rg.position.set(0, this.roofY, 0);
+    const tileTex = canvasTex(256, 256, (g, w) => {
+      g.fillStyle = '#a89f92'; g.fillRect(0, 0, w, w);
+      for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
+        const s = w / 4, k = (i * 3 + j * 5) % 4;
+        g.fillStyle = ['#b88367', '#c28c6e', '#ae795d', '#be876b'][k];
+        g.fillRect(i * s + 3, j * s + 3, s - 6, s - 6);
+      }
+    }, 10, 7);
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(25.2, .35, 17.2), new THREE.MeshStandardMaterial({ map: tileTex, roughness: .88 }));
+    floor.position.set(0, -.175, 0); floor.receiveShadow = true; rg.add(floor);
+
+    // Parapet duvar & demir korkuluk
+    const paraM = mat('#dad4c8', { roughness: .85 });
+    const railM = mat('#2c3238', { roughness: .45, metalness: .6 });
+    const walls: [number, number, number, number][] = [
+      [25.2, .4, 0, 8.4], [25.2, .4, 0, -8.4], [.4, 17.2, -12.4, 0], [.4, 17.2, 12.4, 0],
+    ];
+    for (const [w, d, x, z] of walls) {
+      this.box(w, .85, d, paraM, x, .425, z, { parent: rg, cast: false });
+      this.box(w, .07, d > 1 ? .08 : .08, railM, x, 1.18, z, { parent: rg, cast: false });
+    }
+    for (let x = -12; x <= 12; x += 3) for (const z of [-8.4, 8.4]) this.box(.06, .35, .06, railM, x, 1.0, z, { parent: rg, cast: false });
+    for (let z = -8; z <= 8; z += 4) for (const x of [-12.4, 12.4]) this.box(.06, .35, .06, railM, x, 1.0, z, { parent: rg, cast: false });
+
+    // Merdiven kulübesi (apartmandan iniş kapısı)
+    this.box(4.0, 2.8, 2.3, mat('#e6e0d4', { roughness: .85 }), 9.4, 1.4, -6.65, { parent: rg });
+    this.box(4.4, .22, 2.7, mat('#8b4532', { roughness: .8 }), 9.4, 2.9, -6.65, { parent: rg });
+    this.box(1.15, 2.15, .08, doorBgM, ROOF_EXIT.x, 1.08, -5.46, { parent: rg, cast: false });
+    const exitSign = signPlane('MERDİVEN · İNİŞ', 1.7, .34, '#1e3a5f', '#ffffff');
+    exitSign.position.set(ROOF_EXIT.x, 2.42, -5.44); rg.add(exitSign);
+
+    // Kömürlü mangal köşesi (Türk teras mangalı!)
+    const bx = ROOF_BBQ.x, bz = ROOF_BBQ.z;
+    const ironM = mat('#202428', { roughness: .48, metalness: .65 });
+    for (const lx of [-.65, .65]) for (const lz of [-.35, .35]) this.box(.06, .75, .06, ironM, bx + lx, .375, bz + lz, { parent: rg });
+    this.box(1.45, .34, .78, ironM, bx, .82, bz, { parent: rg }); // ana sac gövde
+    this.box(.55, .06, .74, mat('#9a6b42', { roughness: .8 }), bx + .98, .78, bz, { parent: rg }); // yan hazırlık rafı
+    this.box(1.48, .08, .08, '#9aa2ab', bx, 1.02, bz - .38, { parent: rg, cast: false });
+    // Izgara telleri
+    for (let i = -5; i <= 5; i++) this.box(.03, .02, .68, '#b8bec5', bx + i * .12, 1.01, bz, { parent: rg, cast: false });
+    // Kömür yatağı (ateş yanınca parlar)
+    this.bbqEmberMat = new THREE.MeshStandardMaterial({ color: '#2c2826', emissive: '#ff4a08', emissiveIntensity: 0.05, roughness: .9 });
+    const embers = new THREE.Mesh(new THREE.BoxGeometry(1.28, .08, .62), this.bbqEmberMat);
+    embers.position.set(bx, .96, bz); rg.add(embers);
+    // Köfte / sucuk / biber şişleri (pişirirken görünür)
+    this.bbqMeatGroup.visible = false;
+    for (let i = 0; i < 4; i++) {
+      const sz = bz - .22 + i * .145;
+      this.box(1.18, .02, .02, '#d1d5db', bx, 1.06, sz, { parent: this.bbqMeatGroup, cast: false });
+      for (let k = 0; k < 5; k++) {
+        const isPep = k % 2 === 1;
+        const m = new THREE.Mesh(
+          isPep ? new THREE.BoxGeometry(.09, .06, .08) : new THREE.CylinderGeometry(.045, .045, .12, 8),
+          new THREE.MeshStandardMaterial({ color: isPep ? '#2e7d32' : '#b8422b', roughness: .6 }),
+        );
+        m.rotation.z = Math.PI / 2;
+        m.position.set(bx - .36 + k * .18, 1.07, sz);
+        if (!isPep) m.userData.isMeat = true;
+        this.bbqMeatGroup.add(m);
+      }
+    }
+    rg.add(this.bbqMeatGroup);
+    // Yükselen duman parçacıkları
+    const smG = new THREE.SphereGeometry(.18, 7, 6);
+    for (let i = 0; i < 8; i++) {
+      const smM = new THREE.MeshBasicMaterial({ color: '#e5e7eb', transparent: true, opacity: 0, depthWrite: false });
+      const sm = new THREE.Mesh(smG, smM);
+      const ox = bx + (i % 3 - 1) * .28, oz = bz + ((i % 2) - .5) * .18;
+      sm.position.set(ox, 1.15, oz); rg.add(sm);
+      this.bbqSmoke.push({ m: sm, phase: i / 8, ox, oz });
+    }
+    // Mangal tabelası / küçük başlık
+    const bbqSign = signPlane('🔥 MANGAL', 1.4, .32, '#b91c1c', '#fff6dc');
+    bbqSign.position.set(bx, 1.68, bz - .42); rg.add(bbqSign);
+
+    // Ahşap teras masası, tabureler, semaver ve şemsiye
+    const woodM = mat('#8a5a36', { roughness: .75 });
+    this.box(3.2, .12, 1.7, woodM, 3.2, .78, -1.4, { parent: rg });
+    for (const lx of [1.85, 4.55]) for (const lz of [-2.05, -.75]) this.box(.12, .76, .12, '#3a2d24', lx, .38, lz, { parent: rg });
+    // Tabureler / sandalyeler
+    for (const [cx, cz] of [[2.2, -.15], [3.2, -.15], [4.2, -.15], [2.2, -2.65], [3.2, -2.65], [4.2, -2.65]] as const) {
+      this.box(.48, .08, .48, mat('#e5e7eb', { roughness: .5 }), cx, .48, cz, { parent: rg, cast: false });
+      this.box(.08, .46, .08, '#9ca3af', cx - .16, .23, cz - .16, { parent: rg, cast: false });
+      this.box(.08, .46, .08, '#9ca3af', cx + .16, .23, cz + .16, { parent: rg, cast: false });
+    }
+    // Masada çaydanlık/semaver + tabaklar
+    const pot = new THREE.Mesh(new THREE.CylinderGeometry(.14, .18, .38, 10), mat('#cbd5e1', { metalness: .7, roughness: .25 }));
+    pot.position.set(3.85, 1.03, -1.4); rg.add(pot);
+    for (const px of [2.3, 2.9, 3.4]) {
+      const pl = new THREE.Mesh(new THREE.CylinderGeometry(.16, .12, .03, 12), mat('#f8fafc'));
+      pl.position.set(px, .86, -1.2); rg.add(pl);
+    }
+    // Şemsiye
+    this.box(.07, 3.0, .07, '#4b5563', 3.2, 1.5, -1.4, { parent: rg, cast: false });
+    const umb = new THREE.Mesh(new THREE.ConeGeometry(2.5, .9, 8, 1, true), mat('#c8202f', { side: THREE.DoubleSide }));
+    umb.position.set(3.2, 3.0, -1.4); rg.add(umb);
+
+    // Pergola direkleri + gece yanan renkli teras ışıkları
+    for (const px of [-6.0, 6.0]) for (const pz of [-4.2, 2.2]) this.box(.16, 3.2, .16, '#5c3d28', px, 1.6, pz, { parent: rg });
+    for (const pz of [-4.2, 2.2]) this.box(12.2, .12, .12, '#5c3d28', 0, 3.2, pz, { parent: rg, cast: false });
+    const bulbCols = ['#ffd166', '#ff6b6b', '#4ecdc4', '#ffe66d', '#a8dadc'];
+    for (let i = 0; i < 11; i++) {
+      const lx = -5.2 + i * 1.04;
+      const bm = new THREE.MeshStandardMaterial({ color: bulbCols[i % bulbCols.length], emissive: bulbCols[i % bulbCols.length], emissiveIntensity: .35, toneMapped: false });
+      bm.userData.day = .25; bm.userData.base = 2.0; NIGHT.mats.push(bm);
+      const b = new THREE.Mesh(new THREE.SphereGeometry(.11, 8, 6), bm);
+      b.position.set(lx, 3.08, -1.0); rg.add(b);
+    }
+
+    // Çatı köşe saksıları
+    for (const [px, pz] of [[-10.5, 6.8], [-10.5, -6.8], [10.5, 6.8], [-6.8, 6.8]] as const) {
+      const potG = new THREE.Mesh(new THREE.CylinderGeometry(.55, .42, .65, 10), mat('#8a4f38'));
+      potG.position.set(px, .325, pz); rg.add(potG);
+      const lf = new THREE.Mesh(this.leafGeo, mat('#3d7a34', { flatShading: true }));
+      lf.scale.setScalar(.55); lf.position.set(px, 1.0, pz); rg.add(lf);
+    }
+    this.scene.add(rg);
+  }
+
+  /** Apartman kapısının dokusuz, gece değişmeyen parçaları tek mesh: market önünden bakınca görüş alanında kaldığı için +~11 çizim çağrısı yapıyordu. Görünüm aynı (renkler vertex color). */
+  private mergeAptDoor() {
+    const ag = this.aptDoorGroup; ag.updateMatrixWorld(true);
+    const night = new Set<THREE.Material>(NIGHT.mats);
+    const list = ag.children.filter(o => { const m = o as THREE.Mesh; return m.isMesh && !Array.isArray(m.material) && (m.material as THREE.MeshStandardMaterial).isMeshStandardMaterial && !(m.material as THREE.MeshStandardMaterial).map && !night.has(m.material as THREE.Material) && !(m.material as THREE.Material).transparent; }) as THREE.Mesh[];
+    if (list.length < 2) return;
+    const inv = ag.matrixWorld.clone().invert();
+    const geos = list.map(m => {
+      const g = m.geometry.clone().applyMatrix4(inv.clone().multiply(m.matrixWorld));
+      for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
+      const c = (m.material as THREE.MeshStandardMaterial).color, n = g.attributes.position.count, arr = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) { arr[i * 3] = c.r; arr[i * 3 + 1] = c.g; arr[i * 3 + 2] = c.b; }
+      g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+      return g.index ? g.toNonIndexed() : g;
+    });
+    const merged = mergeGeometries(geos, false); if (!merged) return;
+    const src = list[0].material as THREE.MeshStandardMaterial;
+    const mm = new THREE.Mesh(merged, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: src.roughness, metalness: src.metalness }));
+    mm.receiveShadow = true; mm.castShadow = false;
+    for (const m of list) { ag.remove(m); m.geometry.dispose(); }
+    ag.add(mm);
+  }
+
   /** Sağ arka giriş: sağ yan duvarda (x=14, z≈-6.5) kapı görseli + "ARKA GİRİŞ" tabelası, içeride de aynı kapı */
   private rearDoor() {
     const z = -6.5, frame = mat('#3a3f44', { roughness: .5 }), doorM = mat('#2f5d7c', { roughness: .45, metalness: .2 });
@@ -991,6 +1227,18 @@ export class World {
       d.wasOpen = near;
       d.t += ((near ? 1 : 0) - d.t) * Math.min(1, dt * 5);
       for (const p of d.panels) p.mesh.position.lerpVectors(p.closed, p.open, d.t);
+    }
+    if (this.bbqSmoke.length) {
+      const active = this.bbqState !== 'off';
+      const intense = this.bbqState === 'cooking' ? 1.5 : this.bbqState === 'lit' ? 1.0 : 0.65;
+      for (const s of this.bbqSmoke) {
+        const sm = s.m.material as THREE.MeshBasicMaterial;
+        if (!active) { sm.opacity = 0; continue; }
+        const t = (s.phase + time * (this.bbqState === 'cooking' ? 0.55 : 0.35)) % 1;
+        s.m.position.set(s.ox + Math.sin(time * 2 + s.phase * 10) * 0.22 * t, 1.12 + t * 2.6, s.oz + Math.cos(time * 1.5 + s.phase * 8) * 0.16 * t);
+        s.m.scale.setScalar(0.55 + t * 1.85 * intense);
+        sm.opacity = Math.sin(t * Math.PI) * 0.42 * intense;
+      }
     }
     if (this.water) {
       this.water.position.y = .66 + Math.sin(time * 2.2) * .02;

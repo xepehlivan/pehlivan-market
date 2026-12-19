@@ -113,3 +113,13 @@ Meshy ücretsiz plan modelleri CC BY 4.0 lisanslıdır. Oyunda görünür bir ye
 - Kalıcı düğüm sayısı az (1 gürültü kaynağı, 2 filtre, 3 kazanç, 1 osilatör); kuşlar bitince serbest kalır. Çizime etkisi yok.
 - Ölçüm (yerel, market önü, aynı anda): 4. adım kodu mobil 442, 5. adım kodu 443 çizim çağrısı; masaüstü ikisinde de 444. 0 hata, otomatik oynatma uyarısı yok.
 - Yedek: `yedek-ses-ambiyans-oncesi` (53028c2).
+
+## Arka apartman kapısı şifresi ve çatı mangalı (19.12, v2'den)
+- `pehlivan-market-v2` projesindeki özellik taşındı: marketin sağ yan duvarında, "ARKA GİRİŞ" kapısının arkasında (z≈-8.6) "APARTMAN GİRİŞİ" kapısı ve yeşil LED'li diyafon var. Yaklaşınca "🔐 Apartman girişi (şifreli)" çıkar; E (mobilde E düğmesi) şifre tuş takımını (`#aptPin`) açar.
+- Şifre v2 ile aynı: **493**. Yanlış şifrede ekran kırmızı titrer ve "❌ Hatalı şifre!" yazar. Doğru şifre çatı terasına çıkarır (yeni bölge `roof`).
+- Çatı terası: kiremit zemin, korkuluklar, merdiven kulübesi ("MERDİVEN · İNİŞ"), kömürlü mangal, masa/tabureler, semaver, şemsiye, pergola ve gece yanan renkli ışıklar, saksılar. Teras yüksekliği GLB cephenin üstüne oturtulur.
+- Mangal: E ile `off` → `lit` (🔥 Mangalı yak) → `cooking` (🍢 Köfte / sucuk pişir, 2,6 sn, duman) → `ready`; E ile yenince +40 XP, konfeti ve tekrar `lit`.
+- Çıkış: merdiven kulübesi kapısında E → apartman kapısının önüne dönülür. Çatıdayken kayıtlı konum apartman kapısı önüdür.
+- Performans: çatı terası (147 mesh) yalnız çatıdayken görünür. Apartman kapısının dokusuz, gece değişmeyen 12 parçası vertex color ile tek mesh oldu (gece camı, lamba ve tabela ayrı kaldı).
+- Ölçüm (yerel, market önü, aynı anda): önceki sürüm mobil 437 / masaüstü 440 çizim çağrısı; bu sürüm mobil 440 / masaüstü 443. 0 hata.
+- Yedek: `yedek-sifre-mangal-oncesi` (a960e05).
