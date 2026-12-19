@@ -164,10 +164,10 @@ export class World {
         this.roofY = +(bb.max.y - 0.15).toFixed(2);
         this.roofGroup.position.y = this.roofY;
       }
-      // GLB sağ yan duvarının gerçek dış yüzünü yakalamak için yalnızca sağ duvarı hizala
-      if (Number.isFinite(bb.max.x) && bb.max.x > 10 && bb.max.x < 18) {
-        this.aptDoorGroup.position.x = bb.max.x + 0.04;
-      }
+      // Apartman kapısını zemin kat sağ duvarına bitiştir. bb.max.x tüm modelin en dış noktasıdır (ön taraftaki çıkıntı, ~16.99),
+      // zemin kat sağ duvar yüzü değil; bu yüzden kapı duvardan ~2,8 m açıkta duruyordu.
+      // Zemin kat sağ duvar yüzü x≈14.15 (oyuncu çarpışması x=14.5'te durur); kapının arka yüzü (grup x - 0.09) duvara 3 cm gömülür.
+      this.aptDoorGroup.position.x = 14.15 - 0.03 + 0.09;
     }, undefined, err => { console.warn('[world] market modeli yüklenemedi, prosedürel bina kullanılıyor', err); });
   }
   facadeHide: THREE.Object3D[] = [];

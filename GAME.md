@@ -123,3 +123,6 @@ Meshy ücretsiz plan modelleri CC BY 4.0 lisanslıdır. Oyunda görünür bir ye
 - Performans: çatı terası (147 mesh) yalnız çatıdayken görünür. Apartman kapısının dokusuz, gece değişmeyen 12 parçası vertex color ile tek mesh oldu (gece camı, lamba ve tabela ayrı kaldı).
 - Ölçüm (yerel, market önü, aynı anda): önceki sürüm mobil 437 / masaüstü 440 çizim çağrısı; bu sürüm mobil 440 / masaüstü 443. 0 hata.
 - Yedek: `yedek-sifre-mangal-oncesi` (a960e05).
+
+### Kapı bitişik (Ertuğrul: "Kapı direk binaya bitişik olsun")
+Apartman kapısı duvardan yaklaşık 2,86 m açıktaydı: v2'deki gibi `bb.max.x + 0.04 = 17.03` konumuna konmuştu; bu değer tüm GLB'nin en dış noktası (ön taraftaki çıkıntı), zemin katın sağ duvarı değil. Zemin kat sağ duvar yüzü z=−8,6'da ölçümle x≈14,15 çıktı. Kapının arka yüzü artık bu yüze 3 cm gömülü (grup x=14,21), arada boşluk yok; tabela, saçak ve diyafon da kapıyla birlikte duvara geldi. Etkileşim noktası ve çatıdan iniş noktası değişmedi (oyuncu 15,6'da duruyor) ve eskisi gibi çalışıyor. Geri dönüş etiketi: `yedek-kapi-bitisik-oncesi` (→ 507474e).
