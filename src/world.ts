@@ -23,10 +23,12 @@ export const MARKET_MODEL_CONFIG = {
 };
 /** Ön cephe kenar kapıları (dünya x): sol köşeye yakın sol kapı, GLB'deki kapı/basamak hizasındaki sağ kapı. Ortadan giriş yok. */
 export const FRONT_DOORS = { left: -12.4, right: 11.2 };
-/** Sağ yan duvar arka köşedeki şifreli apartman giriş kapısı (şifre: 493) ve çatı terası etkileşim noktaları */
-export const APT_DOOR = { x: 14.0, z: -8.6, outX: 15.1, outZ: -8.6 };
-export const ROOF_BBQ = { x: -2.6, z: -1.8 };
-export const ROOF_EXIT = { x: 8.6, z: -5.4 };
+/** Sağ yan duvara gömülü şifreli apartman giriş kapısı (şifre: 493), 4 katlı apartman ve çatı katı teras mangal noktaları */
+export const APT_DOOR = { x: 10.06, z: -7.2, outX: 11.2, outZ: -7.2 };
+export const APT_FLOOR_H = 3.6;
+export const APT_TOP_Y = APT_FLOOR_H * 4;
+export const APT_EXIT = { x: 1.7, z: 5.0 };
+export const ROOF_BBQ = { x: -6.4, z: -1.8 };
 export const BOUNDS = { minX: -540, maxX: 540, minZ: -540, maxZ: 540 };
 export const isInsideMarket = (x: number, z: number) => x > MARKET.minX && x < MARKET.maxX && z > MARKET.minZ && z < MARKET.maxZ;
 
@@ -82,8 +84,9 @@ export class World {
   blockers: THREE.Object3D[] = [];
   mapRects: MapRect[] = [];
   marketUpper = new THREE.Group();
-  roofY = 14.4;
-  roofGroup = new THREE.Group();
+  aptGroup = new THREE.Group();
+  private aptStairF = 0;
+  private rightWallCol: AABB = { minX: 13.85, maxX: 14.15, minZ: -10, maxZ: 10 };
   private bbqEmberMat: THREE.MeshStandardMaterial | null = null;
   private bbqMeatGroup = new THREE.Group();
   private bbqSmoke: { m: THREE.Mesh; phase: number; ox: number; oz: number }[] = [];
@@ -157,31 +160,30 @@ export class World {
       for (const o of this.facadeHide) o.visible = false;
       this.facadeLoaded = true;
       this.interiorGroup.visible = this.facadeInside;
-      // GLB'nin gerçek yüksekliğini ölçüp çatı terasını tam üstüne oturt
-      model.updateMatrixWorld(true);
-      const bb = new THREE.Box3().setFromObject(model);
-      if (Number.isFinite(bb.max.y) && bb.max.y > 10 && bb.max.y < 60) {
-        this.roofY = +(bb.max.y - 0.15).toFixed(2);
-        this.roofGroup.position.y = this.roofY;
-      }
-      // Apartman kapısını zemin kat sağ duvarına bitiştir. bb.max.x tüm modelin en dış noktasıdır (ön taraftaki çıkıntı, ~16.99),
-      // zemin kat sağ duvar yüzü değil; bu yüzden kapı duvardan ~2,8 m açıkta duruyordu.
-      // Zemin kat sağ duvar yüzü x≈14.15 (oyuncu çarpışması x=14.5'te durur); kapının arka yüzü (grup x - 0.09) duvara 3 cm gömülür.
-      this.aptDoorGroup.position.x = 14.15 - 0.03 + 0.09;
+      // Apartman giriş kapısını GLB binanın gerçek zemin kat sağ duvar yüzüne (x≈10.06) gömülü şekilde monte et
+      this.aptDoorGroup.position.set(APT_DOOR.x + 0.02, 0, APT_DOOR.z);
+      this.syncRightWallCollider();
     }, undefined, err => { console.warn('[world] market modeli yüklenemedi, prosedürel bina kullanılıyor', err); });
   }
   facadeHide: THREE.Object3D[] = [];
   /** market içi oda (zemin, tavan, duvarlar, raflar…): dışarıdayken gizlenir — GLB cephesinin sağından/solundan taşan iç mekân görünmez, çizim çağrısı azalır */
   interiorGroup = new THREE.Group();
   private interiorStart = -1;
-  private rearOutside: THREE.Object3D[] = [];
   private facadeInside = false;
+  private syncRightWallCollider() {
+    if (!this.facadeInside && this.facadeLoaded) {
+      this.rightWallCol.minX = 9.8; this.rightWallCol.maxX = 10.12;
+    } else {
+      this.rightWallCol.minX = 13.85; this.rightWallCol.maxX = 14.15;
+    }
+  }
   /** içerideyken prosedürel ön cephe duvarları görünür kalır (içeriden dışarısı görünmesin) */
   setInside(inside: boolean) {
     if (inside === this.facadeInside) return;
     this.facadeInside = inside;
     if (this.facadeLoaded) for (const o of this.facadeHide) o.visible = inside;
     this.interiorGroup.visible = inside || !this.facadeLoaded;
+    this.syncRightWallCollider();
   }
   private aptDoorGroup = new THREE.Group();
   setBbqState(state: 'off' | 'lit' | 'cooking' | 'ready') {
@@ -198,64 +200,141 @@ export class World {
       }
     });
   }
-  roofCollide(p: { x: number; z: number }, r = 0.35) {
-    // Çatı korkuluk sınırları
-    p.x = Math.max(-12.2 + r, Math.min(12.2 - r, p.x));
-    p.z = Math.max(-8.2 + r, Math.min(8.2 - r, p.z));
-    // Merdiven kulübesi, mangal ve masa çarpışmaları
-    const boxes: AABB[] = [
-      { minX: 7.4, maxX: 11.4, minZ: -7.8, maxZ: -5.5 }, // merdiven kulübesi gövdesi (kapısı açıkta)
-      { minX: ROOF_BBQ.x - 0.9, maxX: ROOF_BBQ.x + 0.9, minZ: ROOF_BBQ.z - 0.55, maxZ: ROOF_BBQ.z + 0.55 },
-      { minX: 1.5, maxX: 4.9, minZ: -2.4, maxZ: -0.4 }, // teras masası
-    ];
-    for (const c of boxes) {
+  resetAptFloor() { this.aptStairF = 0; }
+  /** 4 katlı apartman (Zemin + 1-3. kat 2'şer daire + 4. kat yarı ev / yarı açık mangal terası) yürüyüş & merdiven yüksekliği */
+  aptCollide(p: { x: number; y: number; z: number }, r = 0.35) {
+    const H = APT_FLOOR_H;
+    // Dış bina sınırları
+    p.x = Math.max(-9.85 + r, Math.min(9.85 - r, p.x));
+    p.z = Math.max(-7.85 + r, Math.min(7.45 - r, p.z));
+
+    const inStairWell = p.x > -2.15 && p.x < 2.15 && p.z < 2.05;
+    let curF = Math.max(0, Math.min(4, Math.round(p.y / H)));
+
+    // Merdiven yüksekliği (yumuşak eğim)
+    if (inStairWell) {
+      if (p.z <= -5.0) {
+        // Ara sahanlık
+        p.y = this.aptStairF * H + H * 0.5;
+      } else if (p.x >= 0) {
+        // 1. kol (sağ şerit): z=2.0 (kat y0) -> z=-5.0 (ara sahanlık y0 + H/2)
+        if (p.z > 1.75 && p.y % H < 0.6) this.aptStairF = Math.min(3, Math.max(0, Math.round(p.y / H)));
+        const t = Math.max(0, Math.min(1, (2.0 - p.z) / 7.0));
+        p.y = this.aptStairF * H + t * (H * 0.5);
+      } else {
+        // 2. kol (sol şerit): z=-5.0 (ara sahanlık y0 + H/2) -> z=2.0 (üst kat y0 + H)
+        if (p.z > 1.75 && Math.abs(p.y - Math.round(p.y / H) * H) < 0.6) {
+          this.aptStairF = Math.max(0, Math.min(3, Math.round(p.y / H) - 1));
+        }
+        const t = Math.max(0, Math.min(1, (p.z + 5.0) / 7.0));
+        p.y = this.aptStairF * H + (H * 0.5) + t * (H * 0.5);
+      }
+      curF = Math.max(0, Math.min(4, Math.round(p.y / H)));
+    } else {
+      // Sahanlık, daire içi veya çatı terası: tam kat kotu
+      p.y = curF * H;
+    }
+
+    const boxes: AABB[] = [];
+    // Merdiven boşluğu orta korkuluk / ayırıcı duvar (z: -4.9..2.0, x=0)
+    if (inStairWell) {
+      boxes.push({ minX: -0.14, maxX: 0.14, minZ: -4.9, maxZ: 2.0 });
+      // Merdiven yan duvarları (merdivendeyken dışarı taşma olmasın)
+      boxes.push({ minX: -2.35, maxX: -2.08, minZ: -8.0, maxZ: 2.0 });
+      boxes.push({ minX: 2.08, maxX: 2.35, minZ: -8.0, maxZ: 2.0 });
+    }
+    if (!inStairWell && curF === 0) {
+      // Zemin kat giriş holü sınırları + sol merdiven girişini kapat (bodrum yok)
+      boxes.push({ minX: -10, maxX: -2.1, minZ: -8, maxZ: 7.6 });
+      boxes.push({ minX: 2.1, maxX: 10, minZ: -8, maxZ: 7.6 });
+      boxes.push({ minX: -2.2, maxX: 0.05, minZ: 1.85, maxZ: 2.15 });
+    } else if (!inStairWell && curF >= 1 && curF <= 3) {
+      // 1-3. katlar: sol & sağ daire duvarları (kapı boşlukları z: 3.8..5.4 açık)
+      for (const sx of [-2.2, 2.2]) {
+        boxes.push({ minX: sx - 0.12, maxX: sx + 0.12, minZ: -8.0, maxZ: 3.8 });
+        boxes.push({ minX: sx - 0.12, maxX: sx + 0.12, minZ: 5.4, maxZ: 7.6 });
+      }
+      // Daire içi mobilya çarpışmaları (koltuk & yemek masası)
+      boxes.push({ minX: -8.8, maxX: -6.2, minZ: 1.2, maxZ: 2.3 });
+      boxes.push({ minX: 6.2, maxX: 8.8, minZ: 1.2, maxZ: 2.3 });
+    } else if (!inStairWell && curF === 4) {
+      // 4. kat (Çatı katı): sağ taraf Daire 7 (kapı z: 3.8..5.4 açık), sol taraf açık mangal terası (z: 2.4..7.6 açık geçit)
+      boxes.push({ minX: 2.08, maxX: 2.32, minZ: -8.0, maxZ: 3.8 });
+      boxes.push({ minX: 2.08, maxX: 2.32, minZ: 5.4, maxZ: 7.6 });
+      boxes.push({ minX: -2.32, maxX: -2.08, minZ: -8.0, maxZ: 2.4 });
+      // 4. katta sağ merdiven girişini kapat (5. kat yok; iniş sol koldan)
+      boxes.push({ minX: -0.05, maxX: 2.2, minZ: 1.85, maxZ: 2.15 });
+      // Çatı terası mangal ve masa çarpışmaları
+      boxes.push({ minX: ROOF_BBQ.x - 0.9, maxX: ROOF_BBQ.x + 0.9, minZ: ROOF_BBQ.z - 0.55, maxZ: ROOF_BBQ.z + 0.55 });
+      boxes.push({ minX: -7.6, maxX: -4.4, minZ: 2.2, maxZ: 4.2 });
+    }
+
+    for (let it = 0; it < 2; it++) for (const c of boxes) {
       const nx = Math.max(c.minX, Math.min(p.x, c.maxX)), nz = Math.max(c.minZ, Math.min(p.z, c.maxZ));
       const dx = p.x - nx, dz = p.z - nz, d2 = dx * dx + dz * dz;
       if (d2 >= r * r) continue;
       if (d2 > 1e-8) { const d = Math.sqrt(d2), k = (r - d) / d; p.x += dx * k; p.z += dz * k; }
-      else { p.z = c.maxZ + r; }
+      else {
+        const l = p.x - c.minX, rr = c.maxX - p.x, b = p.z - c.minZ, t = c.maxZ - p.z, m = Math.min(l, rr, b, t);
+        if (m === l) p.x = c.minX - r; else if (m === rr) p.x = c.maxX + r; else if (m === b) p.z = c.minZ - r; else p.z = c.maxZ + r;
+      }
     }
   }
-  /** Sağ yan duvar arka köşedeki şifreli apartman giriş kapısı (493) ve Bursa manzaralı çatı mangal terası */
+
+  /** Sağ yan duvara gömülü şifreli apartman giriş kapısı (493) + 4 katlı yürünür apartman (kat başına 2 daire, 4. kat yarı ev / yarı mangal terası) */
   private apartmentAndRoof() {
-    // --- 1. Dışarıdaki apartman giriş kapısı (sağ yan duvar, z=-8.6) ---
+    // --- 1. Dışarıdaki apartman giriş kapısı (GLB sağ duvarına gömülü) ---
     const ag = this.aptDoorGroup;
-    ag.position.set(APT_DOOR.x + 0.04, 0, APT_DOOR.z);
+    ag.position.set(APT_DOOR.x + 0.02, 0, APT_DOOR.z);
     const frameM = mat('#232931', { roughness: .42, metalness: .5 });
     const doorBgM = mat('#36414d', { roughness: .35, metalness: .35 });
     const glassM = new THREE.MeshStandardMaterial({ color: '#8ab4cc', roughness: .15, metalness: .35, emissive: '#ffdf9e', emissiveIntensity: .12 });
     glassM.userData.day = .08; glassM.userData.base = .65; NIGHT.mats.push(glassM);
 
-    // Kasa + kapı + ferforje cam
-    const putA = (w: number, h: number, d: number, m: THREE.Material | string, lx: number, y: number, lz: number) => {
-      const b = this.box(w, h, d, m, lx, y, lz, { parent: ag, cast: false }); return b;
-    };
+    const putA = (w: number, h: number, d: number, m: THREE.Material | string, lx: number, y: number, lz: number) =>
+      this.box(w, h, d, m, lx, y, lz, { parent: ag, cast: false });
+    // Duvara gömülü çerçeve (arka yüz lx=-0.09 -> duvar içine 7 cm gömülür)
     putA(.18, 2.75, 1.55, frameM, 0, 1.38, 0);
-    putA(.22, 2.6, 1.32, doorBgM, .02, 1.3, 0);
-    putA(.24, 1.5, .86, glassM, .04, 1.55, 0);
-    for (let k = -2; k <= 2; k++) putA(.26, 1.5, .04, frameM, .05, 1.55, k * .18);
+    putA(.14, 2.6, 1.32, doorBgM, .03, 1.3, 0);
+    putA(.12, 1.5, .86, glassM, .05, 1.55, 0);
+    for (let k = -2; k <= 2; k++) putA(.14, 1.5, .04, frameM, .06, 1.55, k * .18);
     // Kapı kolu
-    putA(.08, .28, .05, '#d4af37', .15, 1.12, .48);
-    // Üst küçük sundurma + apartman ışığı
-    putA(.78, .12, 1.85, frameM, .34, 2.82, 0);
+    putA(.07, .28, .05, '#d4af37', .13, 1.12, .48);
+    // Duvara sıfır ince sundurma + apartman ışığı
+    putA(.34, .10, 1.72, frameM, .10, 2.82, 0);
     const lampM = new THREE.MeshStandardMaterial({ color: '#fff8de', emissive: '#ffd580', emissiveIntensity: .3, toneMapped: false });
     lampM.userData.day = .2; lampM.userData.base = 2.0; NIGHT.mats.push(lampM);
-    putA(.18, .06, .55, lampM, .36, 2.73, 0);
-    // Şifreli diyafon tuş takımı (yeşil LED)
-    putA(.08, .38, .22, '#1f2937', .12, 1.32, -.92);
+    putA(.12, .05, .52, lampM, .14, 2.75, 0);
+    // Duvara monte şifreli diyafon tuş takımı (yeşil LED)
+    putA(.07, .38, .22, '#1f2937', .07, 1.32, -.92);
     const ledM = new THREE.MeshStandardMaterial({ color: '#22c55e', emissive: '#22c55e', emissiveIntensity: 1.4, toneMapped: false });
-    putA(.04, .05, .10, ledM, .16, 1.44, -.92);
-    putA(.03, .16, .14, '#cbd5e1', .16, 1.28, -.92);
-    // Apartman tabelası
-    const aptSign = signPlane('APARTMAN GİRİŞİ', 1.9, .40, '#1e3a5f', '#ffffff');
-    aptSign.position.set(.74, 3.06, 0); aptSign.rotation.y = Math.PI / 2;
+    putA(.04, .05, .10, ledM, .10, 1.44, -.92);
+    putA(.03, .16, .14, '#cbd5e1', .10, 1.28, -.92);
+    // Duvara düz monte apartman tabelası
+    const aptSign = signPlane('APARTMAN GİRİŞİ', 1.85, .38, '#1e3a5f', '#ffffff');
+    aptSign.position.set(.12, 3.08, 0); aptSign.rotation.y = Math.PI / 2;
     ag.add(aptSign);
     this.scene.add(ag);
     this.mergeAptDoor();
 
-    // --- 2. Çatı Terası (Bursa & Uludağ panoramik manzaralı mangal alanı) ---
-    const rg = this.roofGroup;
-    rg.position.set(0, this.roofY, 0);
+    // --- 2. 4 Katlı Apartman İçi + Çatı Katı (Yarı Ev · Yarı Açık Mangal Terası) ---
+    const root = this.aptGroup;
+    root.visible = false; // yalnız apartmandayken (zone === 'apt') görünür — dışarıda 0 çizim çağrısı!
+    const H = APT_FLOOR_H;
+    const marbleTex = canvasTex(256, 256, (g, w) => {
+      g.fillStyle = '#e7e2d8'; g.fillRect(0, 0, w, w);
+      g.strokeStyle = '#cfc8bc'; g.lineWidth = 3;
+      for (let i = 0; i <= 4; i++) { g.beginPath(); g.moveTo(i * 64, 0); g.lineTo(i * 64, w); g.stroke(); g.beginPath(); g.moveTo(0, i * 64); g.lineTo(w, i * 64); g.stroke(); }
+    }, 3, 4);
+    const parquetTex = canvasTex(256, 256, (g, w) => {
+      g.fillStyle = '#c49a6c'; g.fillRect(0, 0, w, w);
+      for (let r = 0; r < 8; r++) {
+        g.fillStyle = r % 2 ? '#b88c5e' : '#cca477';
+        g.fillRect(0, r * 32, w, 30);
+        g.fillStyle = 'rgba(70,42,18,.18)';
+        g.fillRect((r % 2) * 128, r * 32, 3, 30);
+      }
+    }, 4, 6);
     const tileTex = canvasTex(256, 256, (g, w) => {
       g.fillStyle = '#a89f92'; g.fillRect(0, 0, w, w);
       for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
@@ -263,44 +342,224 @@ export class World {
         g.fillStyle = ['#b88367', '#c28c6e', '#ae795d', '#be876b'][k];
         g.fillRect(i * s + 3, j * s + 3, s - 6, s - 6);
       }
-    }, 10, 7);
-    const floor = new THREE.Mesh(new THREE.BoxGeometry(25.2, .35, 17.2), new THREE.MeshStandardMaterial({ map: tileTex, roughness: .88 }));
-    floor.position.set(0, -.175, 0); floor.receiveShadow = true; rg.add(floor);
+    }, 6, 8);
+    const marbleM = new THREE.MeshStandardMaterial({ map: marbleTex, roughness: .42 });
+    const parquetM = new THREE.MeshStandardMaterial({ map: parquetTex, roughness: .62 });
+    const tileM = new THREE.MeshStandardMaterial({ map: tileTex, roughness: .88 });
+    const winGlassM = new THREE.MeshPhysicalMaterial({ color: '#c8e6f8', roughness: .06, metalness: .08, transparent: true, opacity: .28, depthWrite: false });
+    const wallC = '#f3eee4', wallD = '#ddd6c8', railC = '#2c3238', woodC = '#7a4f2b', woodL = '#a67449';
 
-    // Parapet duvar & demir korkuluk
-    const paraM = mat('#dad4c8', { roughness: .85 });
-    const railM = mat('#2c3238', { roughness: .45, metalness: .6 });
-    const walls: [number, number, number, number][] = [
-      [25.2, .4, 0, 8.4], [25.2, .4, 0, -8.4], [.4, 17.2, -12.4, 0], [.4, 17.2, 12.4, 0],
-    ];
-    for (const [w, d, x, z] of walls) {
-      this.box(w, .85, d, paraM, x, .425, z, { parent: rg, cast: false });
-      this.box(w, .07, d > 1 ? .08 : .08, railM, x, 1.18, z, { parent: rg, cast: false });
+    // --- 2A. Merdiven Çekirdeği (Zemin -> 4. Kat) ---
+    const sg = new THREE.Group();
+    const SB = (w: number, h: number, d: number, c: THREE.Material | string, x: number, y: number, z: number) =>
+      this.box(w, h, d, c, x, y, z, { parent: sg, cast: false });
+    const coreH = H * 4 + 3.2;
+    // Arka duvar (z=-8, pencereli şerit) ve yan duvarlar
+    SB(4.5, coreH, .22, wallC, 0, coreH / 2, -8.0);
+    // Merdiven katları (4 uçuş: f = 0..3)
+    for (let f = 0; f < 4; f++) {
+      const y0 = f * H, yM = y0 + H * 0.5;
+      // 1. kol (sağ şerit: x=1.1, z: 2.0 -> -5.0, 12 basamak)
+      for (let i = 0; i < 12; i++) {
+        const sy = y0 + (i + 0.5) * (H * 0.5 / 12);
+        const sz = 2.0 - (i + 0.5) * (7.0 / 12);
+        SB(1.92, H * 0.5 / 12 + .06, 7.0 / 12 + .05, '#ded8cc', 1.1, sy, sz);
+      }
+      // Ara sahanlık (z: -7.9..-5.0)
+      SB(4.2, .16, 2.95, '#e4dfd4', 0, yM - .08, -6.45);
+      // 2. kol (sol şerit: x=-1.1, z: -5.0 -> 2.0, 12 basamak)
+      for (let i = 0; i < 12; i++) {
+        const sy = yM + (i + 0.5) * (H * 0.5 / 12);
+        const sz = -5.0 + (i + 0.5) * (7.0 / 12);
+        SB(1.92, H * 0.5 / 12 + .06, 7.0 / 12 + .05, '#ded8cc', -1.1, sy, sz);
+      }
+      // Orta ayırıcı korkuluk duvarı + trabzan
+      SB(.16, H, 7.0, wallD, 0, y0 + H / 2, -1.5);
+      // Sıcak duvar aplik ışığı
+      SB(.12, .24, .18, '#fff2c2', 0, yM + 1.45, -7.82);
     }
-    for (let x = -12; x <= 12; x += 3) for (const z of [-8.4, 8.4]) this.box(.06, .35, .06, railM, x, 1.0, z, { parent: rg, cast: false });
-    for (let z = -8; z <= 8; z += 4) for (const x of [-12.4, 12.4]) this.box(.06, .35, .06, railM, x, 1.0, z, { parent: rg, cast: false });
+    // 4. kat merdiven kulesi çatısı (kiremit)
+    SB(4.8, .22, 10.8, '#9b4733', 0, H * 4 + 3.25, -2.8);
+    // Merdiven yan koridor duvarları (z: -8..2)
+    for (const sx of [-2.2, 2.2]) SB(.18, coreH, 10.2, wallC, sx, coreH / 2, -2.9);
+    // Zemin sol şerit korkuluğu (bodrum yok) & 4. kat sağ şerit korkuluğu (5. kat yok)
+    SB(2.0, 1.05, .08, railC, -1.1, .52, 2.0);
+    SB(2.0, 1.05, .08, railC, 1.1, H * 4 + .52, 2.0);
+    this.mergeStaticInto(sg);
+    root.add(sg);
 
-    // Merdiven kulübesi (apartmandan iniş kapısı)
-    this.box(4.0, 2.8, 2.3, mat('#e6e0d4', { roughness: .85 }), 9.4, 1.4, -6.65, { parent: rg });
-    this.box(4.4, .22, 2.7, mat('#8b4532', { roughness: .8 }), 9.4, 2.9, -6.65, { parent: rg });
-    this.box(1.15, 2.15, .08, doorBgM, ROOF_EXIT.x, 1.08, -5.46, { parent: rg, cast: false });
-    const exitSign = signPlane('MERDİVEN · İNİŞ', 1.7, .34, '#1e3a5f', '#ffffff');
-    exitSign.position.set(ROOF_EXIT.x, 2.42, -5.44); rg.add(exitSign);
+    // --- 2B. Zemin Kat Giriş Holü (y = 0) ---
+    const fg0 = new THREE.Group();
+    const B0 = (w: number, h: number, d: number, c: THREE.Material | string, x: number, y: number, z: number) =>
+      this.box(w, h, d, c, x, y, z, { parent: fg0, cast: false });
+    const lobFl = new THREE.Mesh(new THREE.BoxGeometry(4.4, .14, 5.6), marbleM);
+    lobFl.position.set(0, -.07, 4.8); lobFl.receiveShadow = true; fg0.add(lobFl);
+    B0(4.6, .16, 5.8, '#ede8de', 0, H - .08, 4.8); // tavan
+    B0(.18, H, 5.6, wallC, -2.2, H / 2, 4.8); // sol duvar
+    B0(.18, H, 5.6, wallC, 2.2, H / 2, 4.8); // sağ duvar (çıkış kapısı burada)
+    B0(4.4, .9, .18, wallC, 0, .45, 7.6); B0(4.4, .7, .18, wallC, 0, H - .35, 7.6); // ön pencere bandı
+    // Posta kutuları (7 daire)
+    B0(.14, 1.1, 1.5, '#3b4a5a', -2.02, 1.45, 4.8);
+    // Sokağa çıkış kapısı görseli (x=2.1, z=5.0)
+    B0(.1, 2.4, 1.35, '#232931', 2.08, 1.2, 5.0);
+    B0(.12, 2.25, 1.15, '#36414d', 2.06, 1.12, 5.0);
+    B0(.06, .24, .05, '#d4af37', 1.98, 1.05, 4.65);
+    // Tavan lambası
+    B0(.6, .08, .6, '#fff8dc', 0, H - .18, 4.8);
+    this.mergeStaticInto(fg0);
+    const lobWin = new THREE.Mesh(new THREE.PlaneGeometry(4.0, H - 1.6), winGlassM);
+    lobWin.position.set(0, .9 + (H - 1.6) / 2, 7.58); lobWin.rotation.y = Math.PI; fg0.add(lobWin);
+    const dirSign = signPlane('PEHLİVAN APARTMANI · 4 KAT', 2.1, .36, '#1e3a5f', '#ffffff');
+    dirSign.position.set(-2.08, 2.35, 4.8); dirSign.rotation.y = Math.PI / 2; fg0.add(dirSign);
+    const outSign = signPlane('🚪 SOKAĞA ÇIKIŞ', 1.6, .34, '#c8202f', '#ffffff');
+    outSign.position.set(2.05, 2.65, 5.0); outSign.rotation.y = -Math.PI / 2; fg0.add(outSign);
+    const f0Sign = signPlane('ZEMİN · GİRİŞ', 1.3, .28, '#334155', '#ffcf1f');
+    f0Sign.position.set(0, 2.65, 2.15); fg0.add(f0Sign);
+    root.add(fg0);
 
-    // Kömürlü mangal köşesi (Türk teras mangalı!)
+    // --- 2C. Yardımcı: Cozy Türk Dairesi (Daire 1..7) ---
+    const palettes = [
+      { wall: '#f6efe4', sofa: '#3b6e8c', rug: '#c84b31', cab: '#e9e4d8' },
+      { wall: '#f2f0e6', sofa: '#4a7c59', rug: '#d49a3a', cab: '#dfe6e9' },
+      { wall: '#f7eee8', sofa: '#8c4a5e', rug: '#2f6690', cab: '#efe7dc' },
+      { wall: '#eef3f0', sofa: '#5b6d8a', rug: '#c96a3b', cab: '#e6e2d8' },
+      { wall: '#f5f1e6', sofa: '#7a5c43', rug: '#3d7a6e', cab: '#ece8df' },
+      { wall: '#f3eef5', sofa: '#3f5f7a', rug: '#b84a4a', cab: '#e8e4dc' },
+      { wall: '#f8f2e6', sofa: '#2f6f6d', rug: '#d97736', cab: '#f0ebe1' }, // Daire 7 Çatı Katı
+    ];
+    const buildAptRoom = (parent: THREE.Group, y0: number, side: -1 | 1, daireNo: number, isPenthouse = false) => {
+      const pal = palettes[(daireNo - 1) % palettes.length];
+      const cx = side * 6.1; // x: -10..-2.2 veya 2.2..10
+      const BR = (w: number, h: number, d: number, c: THREE.Material | string, x: number, y: number, z: number) =>
+        this.box(w, h, d, c, x, y0 + y, z, { parent, cast: false });
+      // Parke zemin + tavan
+      const fl = new THREE.Mesh(new THREE.BoxGeometry(7.8, .14, 15.6), parquetM);
+      fl.position.set(cx, y0 - .07, -.2); fl.receiveShadow = true; parent.add(fl);
+      BR(7.9, .16, 15.8, '#f0ece4', cx, H - .08, -.2);
+      if (isPenthouse) {
+        // Çatı katı ev yarısının üstüne eğimli kiremit çatı
+        BR(8.2, .28, 16.2, '#9b4733', cx, H + .14, -.2);
+      }
+      // Dış duvarlar (pencereli)
+      const ox = side * 10.0;
+      BR(.2, .95, 15.6, pal.wall, ox, .475, -.2); // yan duvar alt
+      BR(.2, .75, 15.6, pal.wall, ox, H - .375, -.2); // yan duvar üst
+      for (const pz of [-6.2, 0.2, 6.2]) BR(.2, H - 1.7, 2.2, pal.wall, ox, .95 + (H - 1.7) / 2, pz); // yan pencere sütunları
+      BR(7.8, H, .2, pal.wall, cx, H / 2, -8.0); // arka duvar
+      BR(7.8, .95, .2, pal.wall, cx, .475, 7.6); BR(7.8, .75, .2, pal.wall, cx, H - .375, 7.6); // ön pencere altı/üstü
+      for (const px of [side * 2.7, side * 9.5]) BR(1.1, H - 1.7, .2, pal.wall, px, .95 + (H - 1.7) / 2, 7.6);
+      // Koridor ayırıcı duvarı (kapı boşluğu z: 3.8..5.4 açık!)
+      const ix = side * 2.2;
+      BR(.18, H, 11.8, pal.wall, ix, H / 2, -2.1); // z: -8..3.8
+      BR(.18, H, 2.2, pal.wall, ix, H / 2, 6.5); // z: 5.4..7.6
+      BR(.18, H - 2.35, 1.6, pal.wall, ix, 2.35 + (H - 2.35) / 2, 4.6); // kapı üstü lento
+      // Ahşap kapı kasası + aralık kapı kanadı
+      BR(.22, 2.35, .1, woodC, ix, 1.175, 3.82); BR(.22, 2.35, .1, woodC, ix, 1.175, 5.38); BR(.22, .1, 1.66, woodC, ix, 2.35, 4.6);
+      BR(.95, 2.25, .06, woodL, ix + side * .52, 1.125, 3.86); // içeri doğru açık kapı kanadı
+      // Salon halısı (kilim)
+      BR(3.2, .025, 2.4, pal.rug, cx, .015, 2.2);
+      BR(2.7, .03, 1.9, '#f4e7d3', cx, .018, 2.2);
+      // Koltuk + sehpa + TV ünitesi
+      BR(2.5, .44, .92, pal.sofa, cx + side * 1.4, .22, 1.75);
+      BR(2.5, .52, .22, pal.sofa, cx + side * 1.4, .68, 1.38);
+      BR(1.1, .38, .65, woodL, cx + side * .6, .19, 3.0);
+      BR(1.8, .55, .45, woodC, cx - side * 1.6, .275, 2.2);
+      BR(1.3, .75, .07, '#1b1f24', cx - side * 1.6, .98, 2.2);
+      // Yemek masası + 4 sandalye
+      BR(1.8, .08, 1.0, woodL, cx, .76, -2.0);
+      for (const dx of [-.75, .75]) for (const dz of [-.38, .38]) BR(.08, .74, .08, woodC, cx + dx, .37, -2.0 + dz);
+      for (const sx2 of [-.45, .45]) for (const sz2 of [-.75, .75]) BR(.42, .45, .42, pal.sofa, cx + sx2, .225, -2.0 + sz2);
+      // Mutfak tezgâhı + üst dolaplar (arka duvarda)
+      BR(4.6, .88, .72, pal.cab, cx, .44, -7.45);
+      BR(4.6, .06, .76, '#64748b', cx, .90, -7.45);
+      BR(4.6, .78, .42, pal.cab, cx, 2.15, -7.62);
+      // Tavan lambaları
+      BR(.55, .08, .55, '#fff6d6', cx, H - .18, 2.2);
+      BR(.55, .08, .55, '#fff6d6', cx, H - .18, -3.5);
+      // Pencere camları + Daire plakası (mergeStaticInto dışında kalır: transparent / map)
+      const fw = new THREE.Mesh(new THREE.PlaneGeometry(5.6, H - 1.7), winGlassM);
+      fw.position.set(cx, y0 + .95 + (H - 1.7) / 2, 7.58); fw.rotation.y = Math.PI; parent.add(fw);
+      const sw = new THREE.Mesh(new THREE.PlaneGeometry(4.2, H - 1.7), winGlassM);
+      sw.position.set(ox - side * .02, y0 + .95 + (H - 1.7) / 2, 3.2); sw.rotation.y = -side * Math.PI / 2; parent.add(sw);
+      const label = isPenthouse ? 'DAİRE 7 · ÇATI KATI' : 'DAİRE ' + daireNo;
+      const dp = signPlane(label, isPenthouse ? 1.85 : 1.15, .28, '#1e3a5f', '#ffcf1f');
+      dp.position.set(ix - side * .12, y0 + 2.6, 4.6); dp.rotation.y = -side * Math.PI / 2; parent.add(dp);
+    };
+
+    // --- 2D. Katlar 1, 2, 3 (Her katta 2 daire: 1-2, 3-4, 5-6) ---
+    for (let f = 1; f <= 3; f++) {
+      const y0 = f * H;
+      const fg = new THREE.Group();
+      const fl = new THREE.Mesh(new THREE.BoxGeometry(4.4, .14, 5.6), marbleM);
+      fl.position.set(0, y0 - .07, 4.8); fl.receiveShadow = true; fg.add(fl);
+      this.box(4.6, .16, 5.8, '#ede8de', 0, y0 + H - .08, 4.8, { parent: fg, cast: false });
+      this.box(4.4, .95, .18, wallC, 0, y0 + .475, 7.6, { parent: fg, cast: false });
+      this.box(4.4, .75, .18, wallC, 0, y0 + H - .375, 7.6, { parent: fg, cast: false });
+      this.box(.5, .08, .5, '#fff8dc', 0, y0 + H - .18, 4.8, { parent: fg, cast: false });
+      buildAptRoom(fg, y0, -1, (f - 1) * 2 + 1, false);
+      buildAptRoom(fg, y0, 1, (f - 1) * 2 + 2, false);
+      this.mergeStaticInto(fg);
+      const hw = new THREE.Mesh(new THREE.PlaneGeometry(4.0, H - 1.7), winGlassM);
+      hw.position.set(0, y0 + .95 + (H - 1.7) / 2, 7.58); hw.rotation.y = Math.PI; fg.add(hw);
+      const fn = signPlane(f + '. KAT', 1.0, .28, '#334155', '#ffcf1f');
+      fn.position.set(0, y0 + 2.65, 2.15); fg.add(fn);
+      root.add(fg);
+    }
+
+    // --- 2E. 4. Kat (Çatı Katı, y = 14.4): Sağ Yarı Tek Daire (Daire 7) + Sol Yarı Açık Mangal Terası ---
+    const y4 = APT_TOP_Y;
+    const f4 = new THREE.Group();
+    // Sağ yarı: Daire 7 · Çatı Katı
+    buildAptRoom(f4, y4, 1, 7, true);
+    // Sol yarı + ön geçit: Açık hava terası (y = 14.4)
+    const terFl = new THREE.Mesh(new THREE.BoxGeometry(12.2, .16, 15.6), tileM);
+    terFl.position.set(-3.9, y4 - .08, -.2); terFl.receiveShadow = true; f4.add(terFl);
+    // Teras parapet duvarı + demir korkuluk (sol x=-10, arka z=-8, ön z=7.6)
+    const paraM = mat('#dad4c8', { roughness: .85 });
+    const railM = mat(railC, { roughness: .45, metalness: .6 });
+    const tWalls: [number, number, number, number][] = [
+      [.32, 15.6, -9.85, -.2], [8.0, .32, -6.0, -7.85], [12.2, .32, -3.9, 7.45],
+    ];
+    for (const [w, d, x, z] of tWalls) {
+      this.box(w, .82, d, paraM, x, y4 + .41, z, { parent: f4, cast: false });
+      this.box(w > d ? w : .07, .07, d > w ? d : .07, railM, x, y4 + 1.15, z, { parent: f4, cast: false });
+    }
+    for (let z = -7.5; z <= 7.0; z += 3.5) this.box(.06, .34, .06, railM, -9.85, y4 + .98, z, { parent: f4, cast: false });
+    for (let x = -9.5; x <= 2.0; x += 2.8) this.box(.06, .34, .06, railM, x, y4 + .98, 7.45, { parent: f4, cast: false });
+
+    // Kömürlü mangal + ahşap teras masası + şemsiye + pergola (yerel y = 0..3.3 -> subgroup y = y4)
+    const tg = new THREE.Group();
+    tg.position.set(0, y4, 0);
     const bx = ROOF_BBQ.x, bz = ROOF_BBQ.z;
     const ironM = mat('#202428', { roughness: .48, metalness: .65 });
-    for (const lx of [-.65, .65]) for (const lz of [-.35, .35]) this.box(.06, .75, .06, ironM, bx + lx, .375, bz + lz, { parent: rg });
-    this.box(1.45, .34, .78, ironM, bx, .82, bz, { parent: rg }); // ana sac gövde
-    this.box(.55, .06, .74, mat('#9a6b42', { roughness: .8 }), bx + .98, .78, bz, { parent: rg }); // yan hazırlık rafı
-    this.box(1.48, .08, .08, '#9aa2ab', bx, 1.02, bz - .38, { parent: rg, cast: false });
-    // Izgara telleri
-    for (let i = -5; i <= 5; i++) this.box(.03, .02, .68, '#b8bec5', bx + i * .12, 1.01, bz, { parent: rg, cast: false });
-    // Kömür yatağı (ateş yanınca parlar)
+    for (const lx of [-.65, .65]) for (const lz of [-.35, .35]) this.box(.06, .75, .06, ironM, bx + lx, .375, bz + lz, { parent: tg, cast: false });
+    this.box(1.45, .34, .78, ironM, bx, .82, bz, { parent: tg, cast: false });
+    this.box(.55, .06, .74, mat('#9a6b42', { roughness: .8 }), bx + .98, .78, bz, { parent: tg, cast: false });
+    this.box(1.48, .08, .08, '#9aa2ab', bx, 1.02, bz - .38, { parent: tg, cast: false });
+    for (let i = -5; i <= 5; i++) this.box(.03, .02, .68, '#b8bec5', bx + i * .12, 1.01, bz, { parent: tg, cast: false });
+
+    // Ahşap teras masası + tabureler + şemsiye + pergola
+    const woodM = mat('#8a5a36', { roughness: .75 });
+    this.box(2.8, .12, 1.5, woodM, -6.0, .78, 3.2, { parent: tg, cast: false });
+    for (const lx of [-7.15, -4.85]) for (const lz of [2.6, 3.8]) this.box(.12, .76, .12, '#3a2d24', lx, .38, lz, { parent: tg, cast: false });
+    for (const [cx, cz] of [[-6.9, 4.35], [-6.0, 4.35], [-5.1, 4.35], [-6.9, 2.05], [-6.0, 2.05], [-5.1, 2.05]] as const) {
+      this.box(.46, .08, .46, '#e5e7eb', cx, .48, cz, { parent: tg, cast: false });
+      this.box(.08, .46, .08, '#9ca3af', cx - .14, .23, cz - .14, { parent: tg, cast: false });
+      this.box(.08, .46, .08, '#9ca3af', cx + .14, .23, cz + .14, { parent: tg, cast: false });
+    }
+    this.box(.07, 2.9, .07, '#4b5563', -6.0, 1.45, 3.2, { parent: tg, cast: false });
+    const umb = new THREE.Mesh(new THREE.ConeGeometry(2.2, .85, 8, 1, true), mat('#c8202f', { side: THREE.DoubleSide }));
+    umb.position.set(-6.0, 2.95, 3.2); tg.add(umb);
+    const pot = new THREE.Mesh(new THREE.CylinderGeometry(.14, .18, .38, 10), mat('#cbd5e1', { metalness: .7, roughness: .25 }));
+    pot.position.set(-5.3, 1.03, 3.2); tg.add(pot);
+    for (const px of [-9.2, -3.0]) for (const pz of [-4.4, 5.2]) this.box(.16, 3.1, .16, '#5c3d28', px, 1.55, pz, { parent: tg, cast: false });
+    for (const pz of [-4.4, 5.2]) this.box(6.4, .12, .12, '#5c3d28', -6.1, 3.1, pz, { parent: tg, cast: false });
+    this.mergeStaticInto(tg);
+
+    // Kömür yatağı (dinamik parlaklık) + köfte/sucuk/biber şişleri + duman + gece ışıkları
     this.bbqEmberMat = new THREE.MeshStandardMaterial({ color: '#2c2826', emissive: '#ff4a08', emissiveIntensity: 0.05, roughness: .9 });
     const embers = new THREE.Mesh(new THREE.BoxGeometry(1.28, .08, .62), this.bbqEmberMat);
-    embers.position.set(bx, .96, bz); rg.add(embers);
-    // Köfte / sucuk / biber şişleri (pişirirken görünür)
+    embers.position.set(bx, .96, bz); tg.add(embers);
     this.bbqMeatGroup.visible = false;
     for (let i = 0; i < 4; i++) {
       const sz = bz - .22 + i * .145;
@@ -311,68 +570,37 @@ export class World {
           isPep ? new THREE.BoxGeometry(.09, .06, .08) : new THREE.CylinderGeometry(.045, .045, .12, 8),
           new THREE.MeshStandardMaterial({ color: isPep ? '#2e7d32' : '#b8422b', roughness: .6 }),
         );
-        m.rotation.z = Math.PI / 2;
-        m.position.set(bx - .36 + k * .18, 1.07, sz);
+        m.rotation.z = Math.PI / 2; m.position.set(bx - .36 + k * .18, 1.07, sz);
         if (!isPep) m.userData.isMeat = true;
         this.bbqMeatGroup.add(m);
       }
     }
-    rg.add(this.bbqMeatGroup);
-    // Yükselen duman parçacıkları
+    tg.add(this.bbqMeatGroup);
     const smG = new THREE.SphereGeometry(.18, 7, 6);
     for (let i = 0; i < 8; i++) {
       const smM = new THREE.MeshBasicMaterial({ color: '#e5e7eb', transparent: true, opacity: 0, depthWrite: false });
       const sm = new THREE.Mesh(smG, smM);
       const ox = bx + (i % 3 - 1) * .28, oz = bz + ((i % 2) - .5) * .18;
-      sm.position.set(ox, 1.15, oz); rg.add(sm);
+      sm.position.set(ox, 1.15, oz); tg.add(sm);
       this.bbqSmoke.push({ m: sm, phase: i / 8, ox, oz });
     }
-    // Mangal tabelası / küçük başlık
-    const bbqSign = signPlane('🔥 MANGAL', 1.4, .32, '#b91c1c', '#fff6dc');
-    bbqSign.position.set(bx, 1.68, bz - .42); rg.add(bbqSign);
-
-    // Ahşap teras masası, tabureler, semaver ve şemsiye
-    const woodM = mat('#8a5a36', { roughness: .75 });
-    this.box(3.2, .12, 1.7, woodM, 3.2, .78, -1.4, { parent: rg });
-    for (const lx of [1.85, 4.55]) for (const lz of [-2.05, -.75]) this.box(.12, .76, .12, '#3a2d24', lx, .38, lz, { parent: rg });
-    // Tabureler / sandalyeler
-    for (const [cx, cz] of [[2.2, -.15], [3.2, -.15], [4.2, -.15], [2.2, -2.65], [3.2, -2.65], [4.2, -2.65]] as const) {
-      this.box(.48, .08, .48, mat('#e5e7eb', { roughness: .5 }), cx, .48, cz, { parent: rg, cast: false });
-      this.box(.08, .46, .08, '#9ca3af', cx - .16, .23, cz - .16, { parent: rg, cast: false });
-      this.box(.08, .46, .08, '#9ca3af', cx + .16, .23, cz + .16, { parent: rg, cast: false });
-    }
-    // Masada çaydanlık/semaver + tabaklar
-    const pot = new THREE.Mesh(new THREE.CylinderGeometry(.14, .18, .38, 10), mat('#cbd5e1', { metalness: .7, roughness: .25 }));
-    pot.position.set(3.85, 1.03, -1.4); rg.add(pot);
-    for (const px of [2.3, 2.9, 3.4]) {
-      const pl = new THREE.Mesh(new THREE.CylinderGeometry(.16, .12, .03, 12), mat('#f8fafc'));
-      pl.position.set(px, .86, -1.2); rg.add(pl);
-    }
-    // Şemsiye
-    this.box(.07, 3.0, .07, '#4b5563', 3.2, 1.5, -1.4, { parent: rg, cast: false });
-    const umb = new THREE.Mesh(new THREE.ConeGeometry(2.5, .9, 8, 1, true), mat('#c8202f', { side: THREE.DoubleSide }));
-    umb.position.set(3.2, 3.0, -1.4); rg.add(umb);
-
-    // Pergola direkleri + gece yanan renkli teras ışıkları
-    for (const px of [-6.0, 6.0]) for (const pz of [-4.2, 2.2]) this.box(.16, 3.2, .16, '#5c3d28', px, 1.6, pz, { parent: rg });
-    for (const pz of [-4.2, 2.2]) this.box(12.2, .12, .12, '#5c3d28', 0, 3.2, pz, { parent: rg, cast: false });
     const bulbCols = ['#ffd166', '#ff6b6b', '#4ecdc4', '#ffe66d', '#a8dadc'];
-    for (let i = 0; i < 11; i++) {
-      const lx = -5.2 + i * 1.04;
+    for (let i = 0; i < 7; i++) {
       const bm = new THREE.MeshStandardMaterial({ color: bulbCols[i % bulbCols.length], emissive: bulbCols[i % bulbCols.length], emissiveIntensity: .35, toneMapped: false });
-      bm.userData.day = .25; bm.userData.base = 2.0; NIGHT.mats.push(bm);
-      const b = new THREE.Mesh(new THREE.SphereGeometry(.11, 8, 6), bm);
-      b.position.set(lx, 3.08, -1.0); rg.add(b);
+      bm.userData.day = .2; bm.userData.base = 2.0; NIGHT.mats.push(bm);
+      const b = new THREE.Mesh(new THREE.SphereGeometry(.09, 6, 5), bm);
+      b.position.set(-8.8 + i * .9, 2.95, 5.2); tg.add(b);
     }
-
-    // Çatı köşe saksıları
-    for (const [px, pz] of [[-10.5, 6.8], [-10.5, -6.8], [10.5, 6.8], [-6.8, 6.8]] as const) {
-      const potG = new THREE.Mesh(new THREE.CylinderGeometry(.55, .42, .65, 10), mat('#8a4f38'));
-      potG.position.set(px, .325, pz); rg.add(potG);
-      const lf = new THREE.Mesh(this.leafGeo, mat('#3d7a34', { flatShading: true }));
-      lf.scale.setScalar(.55); lf.position.set(px, 1.0, pz); rg.add(lf);
-    }
-    this.scene.add(rg);
+    const bbqSign = signPlane('🔥 MANGAL', 1.4, .32, '#b91c1c', '#fff6dc');
+    bbqSign.position.set(bx, 1.68, bz - .42); tg.add(bbqSign);
+    f4.add(tg);
+    this.mergeStaticInto(f4);
+    const f4Sign = signPlane('4. KAT · ÇATI KATI', 1.75, .3, '#1e3a5f', '#ffcf1f');
+    f4Sign.position.set(0, y4 + 2.65, 2.15); f4.add(f4Sign);
+    const terSign = signPlane('🔥 TERAS · MANGAL', 1.7, .3, '#b91c1c', '#ffffff');
+    terSign.position.set(-2.2, y4 + 2.65, 4.6); terSign.rotation.y = Math.PI / 2; f4.add(terSign);
+    root.add(f4);
+    this.scene.add(root);
   }
 
   /** Apartman kapısının dokusuz, gece değişmeyen parçaları tek mesh: market önünden bakınca görüş alanında kaldığı için +~11 çizim çağrısı yapıyordu. Görünüm aynı (renkler vertex color). */
@@ -550,21 +778,7 @@ export class World {
     this.colliders.push({ minX: -8.9, maxX: -4.3, minZ: 8.42, maxZ: 9.45 });
   }
 
-  private rearDoor() {
-    const z = -6.5, frame = mat('#3a3f44', { roughness: .5 }), doorM = mat('#2f5d7c', { roughness: .45, metalness: .2 });
-    for (const sx of [1, -1]) {
-      const x = 14 + sx * .2;
-      const n0 = this.scene.children.length;
-      for (const dz of [-.95, .95]) this.box(.1, 2.9, .14, frame, x, 1.45, z + dz, { cast: false });
-      this.box(.1, .16, 2.04, frame, x, 2.9, z, { cast: false });
-      const lf = this.box(.05, 2.8, 1.76, doorM, x, 1.4, z, { cast: false });
-      const hd = this.box(.04, .06, .22, '#d8dde2', x + sx * .04, 1.1, z + .6, { cast: false });
-      if (sx > 0) this.rearOutside.push(...this.scene.children.slice(n0));
-      void lf; void hd;
-    }
-    const out = signPlane('🚪 ARKA GİRİŞ', 2.4, .5, '#c8202f', '#ffffff'); out.position.set(14.32, 3.35, z); out.rotation.y = Math.PI / 2; this.scene.add(out); this.rearOutside.push(out);
-    const inn = signPlane('🚪 ARKA ÇIKIŞ', 2.2, .46, '#3a3f44', '#ffffff'); inn.position.set(13.68, 3.3, z); inn.rotation.y = -Math.PI / 2; this.scene.add(inn);
-  }
+
   private rand() { this.rng = (this.rng * 16807) % 2147483647; return this.rng / 2147483647; }
 
   box(w: number, h: number, d: number, m: THREE.Material | string, x: number, y: number, z: number, opt: { solid?: boolean; block?: boolean; parent?: THREE.Object3D; map?: string; cast?: boolean } = {}) {
@@ -812,8 +1026,7 @@ export class World {
     W(24, T, -2, -10); W(1, T, 13.5, -10); W(T, 20, -14, 0);
     // sağ yan duvar (x=14): görünmez bırakıldı — Meshy modelinin sağ yanı açık, duvar önünü kapatan düz gri bir levha gibi duruyordu.
     // Çarpışma kalır; içeri geçiş sağ arka kapı tetikleyicisiyle olur.
-    this.colliders.push({ minX: 14 - T / 2, maxX: 14 + T / 2, minZ: -10, maxZ: 10 });
-    this.rearDoor();
+    this.colliders.push(this.rightWallCol);
     // yükleme rampası kepengi (x 10..13)
     const dock = this.box(3, 3.2, .12, mat('#9aa3ab', { metalness: .4, roughness: .45 }), 11.5, 1.6, -10);
     this.box(3, 1, T, wall, 11.5, 3.7, -10, { block: true });
@@ -890,9 +1103,9 @@ export class World {
     const tg = mergeGeometries(tubes); if (tg) this.scene.add(new THREE.Mesh(tg, tubeM));
     this.interior();
     this.interiorWalls(H);
-    // iç mekânı tek gruba topla (dışarıdaki arka kapı görseli + tabelası hariç)
+    // iç mekânı tek gruba topla
     this.scene.add(this.interiorGroup);
-    for (const c of this.scene.children.slice(this.interiorStart, -1)) if (!this.rearOutside.includes(c)) this.interiorGroup.add(c);
+    for (const c of this.scene.children.slice(this.interiorStart, -1)) this.interiorGroup.add(c);
     this.interiorGroup.visible = !this.facadeLoaded;
   }
 
@@ -925,11 +1138,9 @@ export class World {
     panel(24, H, -2, H / 2, -10 + e, 0); panel(1, H, 13.5, H / 2, -10 + e, 0); panel(3, H - 3.2, 11.5, 3.2 + (H - 3.2) / 2, -10 + e, 0);
     // sol duvar (x=-14)
     panel(20, H, -14 + e, H / 2, 0, Math.PI / 2);
-    // sağ duvar (x=14): arka kapı (z -7.5..-5.5) hariç; kapı çerçevesi/kanadı görünür kalır
-    panel(12.4, H, 14 - e, H / 2, -10 + 6.2, -Math.PI / 2);
-    // sağ duvar ön bölümü: şarküteri dolabı (z 4.5..7.5) arkası kırmızı fayans, kalanı krem
-    panel(9.7, H, 14 - e, H / 2, -5.4 + 4.85, -Math.PI / 2); panel(3.4, H, 14 - e, H / 2, 6, -Math.PI / 2, true); panel(2.3, H, 14 - e, H / 2, 7.7 + 1.15, -Math.PI / 2);
-    for (const [z0, z1] of [[-7.6, -5.4]]) panel(z1 - z0, H - 3.0, 14 - e, 3.0 + (H - 3.0) / 2, (z0 + z1) / 2, -Math.PI / 2);
+    // sağ duvar (x=14): arka bölüm düz krem, şarküteri dolabı (z 4.3..7.7) arkası kırmızı fayans
+    panel(14.3, H, 14 - e, H / 2, -10 + 7.15, -Math.PI / 2);
+    panel(3.4, H, 14 - e, H / 2, 6, -Math.PI / 2, true); panel(2.3, H, 14 - e, H / 2, 7.7 + 1.15, -Math.PI / 2);
     // ön cephe iç yüzü: vitrin üstü bant ve kapı üstü
     for (const [x0, x1] of [[-14, -2], [2, 14]]) panel(x1 - x0, 1, (x0 + x1) / 2, 3.7, 10 - e, Math.PI);
     panel(4, 1, 0, 3.7, 10 - e, Math.PI);

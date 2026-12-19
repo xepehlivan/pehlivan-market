@@ -133,3 +133,15 @@ Apartman kapısı duvardan yaklaşık 2,86 m açıktaydı: v2'deki gibi `bb.max.
 - **Manav kasaları:** ön vitrinin iç tarafında (x −8,8..−4,4, z≈8,95) içeri doğru eğik 5 ahşap kasa: domates, elma, portakal, muz, salatalık; her birinde sarı fiyat etiketi. Sol kapı (x −12,4), sağ kapı ve sepetler (x 3,7..5,4) açık; "Sebzeleri manava taşı" noktası (−8,6, 8,4) kasaların hemen önünde erişilebilir.
 - Hepsi iç mekân grubunda (interiorGroup): dışarıdayken gizlenir, dışarıya taşmaz. Dokusuz statik parçalar prop başına tek vertex-color mesh'te birleşir; damacanalar ve meyveler InstancedMesh. Damacanalar, dolap ve kasalar için çarpışma kutusu eklendi; kasa/kuyruk görev noktaları (8, 4,3), (6,5, 6,8), (9,6, 4,3) boş kalır.
 - Yedek: yedek-kasa-dolap-manav-oncesi (c2ba156).
+
+## 4 katlı yürünür apartman, yarı ev / yarı mangal çatı katı ve duvara gömülü giriş (19.12)
+- **Arka giriş kaldırıldı:** Sağ yan duvardaki `ARKA GİRİŞ` kapısı, tabelası ve `DOORS` kaydı tamamen silindi; market içi sağ duvar düz krem panelle kapatıldı.
+- **Duvara gömülü apartman girişi:** `APARTMAN GİRİŞİ` kapısı, sundurması, şifreli diyafonu (493) ve tabelası GLB binanın gerçek zemin kat sağ duvar yüzüne (`x≈10,06, z=-7,2`) gömülü monte edildi; dışarıdaki sağ duvar çarpışması da gerçek duvar hizasına çekildi.
+- **Fazlalık üst çatı tablası iptal edildi:** Binanın tepesindeki `y≈32,18` ekstra teras tablası tamamen kaldırıldı.
+- **4 katlı yürünür apartman (`zone = 'apt'`):**
+  - `493` şifresi doğrudan zemin kat apartman giriş holüne açılır (`SOKAĞA ÇIKIŞ` kapısıyla dışarı dönülür).
+  - Ortadaki U-dönüşlü merdivenle **Zemin → 1. Kat → 2. Kat → 3. Kat → 4. Kat (Çatı Katı)** arasında kesintisiz yürünerek inilip çıkılır (`P.y` merdiven eğimine göre yumuşak yükselir/iner).
+  - **1–3. katlar:** Her katta 2'şer adet girilebilir daire (`Daire 1–6`; parke, kilim, koltuk, sehpa, TV, yemek masası, mutfak tezgâhı ve Bursa manzaralı pencereler).
+  - **4. kat (Çatı Katı, `y=14,4`):** Sağ yarı tek çatı dairesi (`Daire 7 · Çatı Katı`, kiremit çatılı), sol yarı açık hava mangal terası (`🔥 MANGAL`, masa, tabureler, semaver, şemsiye, pergola ışıkları; `E` yak → pişir → ye +40 XP).
+- **Performans:** `aptGroup` yalnız apartmandayken (`zone === 'apt'`) görünür; dışarıda 0 ekstra çizim çağrısı. Kat başına dokusuz statik parçalar tek vertex-color mesh'te birleştirildi.
+- Yedek: `yedek-apartman-4kat-oncesi` (dafd4e5).

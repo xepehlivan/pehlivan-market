@@ -4,7 +4,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { World, isInsideMarket, mat, FRONT_DOORS, APT_DOOR, ROOF_BBQ, ROOF_EXIT } from './world';
+import { World, isInsideMarket, mat, FRONT_DOORS, APT_DOOR, APT_EXIT, APT_FLOOR_H, APT_TOP_Y, ROOF_BBQ } from './world';
 import { Avatar, Npc } from './avatar';
 import { loadChars } from './chars';
 import { Net, localPlayers, type PosMsg, type PresenceMeta, type NetMode, type ConnState } from './net';
@@ -170,7 +170,7 @@ for (let i = 0; i < 3; i++) npcs.push(new Npc(i % 2 ? [...inside].reverse() : in
 for (let i = 3; i < 6; i++) npcs.push(new Npc(i % 2 ? [...inside].reverse() : inside, { shirt: shirts[i + 2], cap: '#333', apron: false, basket: i % 2 === 0, skin: ['#c98f6c', '#f1c9a5', '#e9b48f', '#a8714f'][i % 4] }, .9 + i * .1, scene));
 
 // ---------- Kapı geçişi: iç / dış bölge ----------
-type Zone = 'in' | 'out' | 'roof';
+type Zone = 'in' | 'out' | 'apt';
 const zoneOf = (x: number, z: number): Zone => isInsideMarket(x, z) ? 'in' : 'out';
 let zone: Zone = 'out', fading = false, snapCam = true, doorCd = 0;
 // ---------- Apartman şifreli girişi (493) ve çatı mangalı ----------
@@ -178,9 +178,9 @@ const APT_PIN = '493';
 let aptPinOpen = false, aptPinVal = '';
 type BbqState = 'off' | 'lit' | 'cooking' | 'ready';
 let bbqState: BbqState = 'off', bbqProg = 0;
-function nearAptDoor(r = 2.0) { return !driving && zone === 'out' && Math.hypot(P.x - APT_DOOR.outX, P.z - APT_DOOR.outZ) < r; }
-function nearRoofExit(r = 2.0) { return !driving && zone === 'roof' && Math.hypot(P.x - ROOF_EXIT.x, P.z - (ROOF_EXIT.z + 0.8)) < r; }
-function nearBbq(r = 2.3) { return !driving && zone === 'roof' && Math.hypot(P.x - ROOF_BBQ.x, P.z - ROOF_BBQ.z) < r; }
+function nearAptDoor(r = 2.2) { return !driving && zone === 'out' && Math.hypot(P.x - APT_DOOR.outX, P.z - APT_DOOR.outZ) < r; }
+function nearAptExit(r = 2.0) { return !driving && zone === 'apt' && P.y < 1.0 && Math.hypot(P.x - APT_EXIT.x, P.z - APT_EXIT.z) < r; }
+function nearBbq(r = 2.4) { return !driving && zone === 'apt' && P.y >= APT_TOP_Y - 0.6 && Math.hypot(P.x - ROOF_BBQ.x, P.z - ROOF_BBQ.z) < r; }
 function renderPin() {
   const el = $('pinDisp'); el.classList.remove('err');
   el.textContent = aptPinVal.padEnd(3, '_').split('').join(' ');
@@ -192,25 +192,26 @@ function openAptPin() {
   for (const k in keys) keys[k] = false; joy = { x: 0, y: 0, full: false };
 }
 function closeAptPin() { aptPinOpen = false; $('aptPin').classList.add('hide'); }
-function enterRoof() {
+function enterApt() {
   if (fading || !me || driving) return;
   fading = true; working = null; doorCd = 1.2;
   const f = $('fade'); f.classList.remove('out'); f.classList.add('on'); audio.play('door');
   setTimeout(() => {
-    P.set(ROOF_EXIT.x, world.roofY, ROOF_EXIT.z + 2.0);
-    hero.group.rotation.y = Math.PI; yaw = 0; pitch = 0.25; zone = 'roof'; snapCam = true; heroSpeed = 0; forcePos = true;
+    world.resetAptFloor();
+    P.set(0.5, 0, 5.0);
+    hero.group.rotation.y = Math.PI; yaw = 0; pitch = 0.25; zone = 'apt'; snapCam = true; heroSpeed = 0; forcePos = true;
     for (const k in keys) keys[k] = false; joy = { x: 0, y: 0, full: false };
-    toast('🔓 Şifre doğru! Apartman çatısına çıktın — mangal hazır 🔥', 3800, true);
+    toast('🔓 Şifre doğru! Pehlivan Apartmanı girişindesin — merdivenle 4. kata çıkabilir, dairelere girebilirsin 🏠', 4200, true);
     routeKey = '';
     setTimeout(() => { f.classList.add('out'); f.classList.remove('on'); setTimeout(() => { fading = false; }, 150); }, 140);
   }, 230);
 }
-function exitRoof() {
+function exitApt() {
   if (fading || !me || driving) return;
   fading = true; working = null; doorCd = 1.2;
   const f = $('fade'); f.classList.remove('out'); f.classList.add('on'); audio.play('door');
   setTimeout(() => {
-    P.set(APT_DOOR.outX + 0.5, 0, APT_DOOR.outZ);
+    P.set(APT_DOOR.outX + 0.4, 0, APT_DOOR.outZ);
     hero.group.rotation.y = Math.PI / 2; yaw = -Math.PI / 2; pitch = 0.3; zone = 'out'; snapCam = true; heroSpeed = 0; forcePos = true;
     for (const k in keys) keys[k] = false; joy = { x: 0, y: 0, full: false };
     persist(true); routeKey = '';
@@ -222,7 +223,7 @@ function pressAptPin(k: string) {
   if (k === 'clear') { aptPinVal = ''; audio.play('click'); renderPin(); return; }
   if (k === 'back') { aptPinVal = aptPinVal.slice(0, -1); audio.play('click'); renderPin(); return; }
   if (k === 'ok') {
-    if (aptPinVal === APT_PIN) { closeAptPin(); audio.play('done'); enterRoof(); }
+    if (aptPinVal === APT_PIN) { closeAptPin(); audio.play('done'); enterApt(); }
     else {
       audio.play('error');
       const d = $('pinDisp'); d.classList.remove('err'); void d.offsetWidth; d.classList.add('err');
@@ -269,10 +270,9 @@ const DOORS: Door[] = [
   { name: 'Sol kapı', auto: true, out: { x: FRONT_DOORS.left, z: 10.9 }, inn: { x: FRONT_DOORS.left, z: 9.1 }, toIn: { x: FRONT_DOORS.left, z: 7.6, ry: Math.PI, yaw: 0 }, toOut: { x: FRONT_DOORS.left, z: 13.6, ry: 0, yaw: Math.PI }, w: 1.1 },
   { name: 'Sağ kapı', auto: true, out: { x: FRONT_DOORS.right, z: 10.9 }, inn: { x: FRONT_DOORS.right, z: 9.1 }, toIn: { x: FRONT_DOORS.right, z: 7.6, ry: Math.PI, yaw: 0 }, toOut: { x: FRONT_DOORS.right, z: 13.6, ry: 0, yaw: Math.PI }, w: 1.1 },
   { name: 'Depo kapısı', auto: false, out: { x: 11.5, z: -10.8 }, inn: { x: 11.5, z: -9.4 }, toIn: { x: 11.5, z: -7.2, ry: 0, yaw: Math.PI }, toOut: { x: 11.5, z: -13.6, ry: Math.PI, yaw: 0 }, w: 1.4 },
-  { name: 'Arka giriş', auto: false, out: { x: 15.1, z: -6.5 }, inn: { x: 12.9, z: -6.5 }, toIn: { x: 11.6, z: -6.5, ry: -Math.PI / 2, yaw: Math.PI / 2 }, toOut: { x: 16.2, z: -6.5, ry: Math.PI / 2, yaw: -Math.PI / 2 }, w: 1.2 },
 ];
 function nearDoor(r = 1.7): { d: Door; dist: number } | null {
-  if (zone === 'roof') return null;
+  if (zone === 'apt') return null;
   let best: { d: Door; dist: number } | null = null;
   for (const d of DOORS) { const p = zone === 'out' ? d.out : d.inn; const dist = Math.hypot(P.x - p.x, P.z - p.z); if (dist < r && (!best || dist < best.dist)) best = { d, dist }; }
   return best;
@@ -532,7 +532,7 @@ function cycleCam() {
 // ---------- Görev mantığı ----------
 function cur() { if (me && me.day !== today()) { me.day = today(); me.dayDone = 0; } return me; }
 let saveT = 0;
-function persist(now = false) { if (!me) return; me.pos = zone === 'roof' ? { x: APT_DOOR.outX + 0.5, y: 0, z: APT_DOOR.outZ, ry: hero.group.rotation.y } : { x: P.x, y: 0, z: P.z, ry: hero.group.rotation.y }; players.set(me.id, me); if (now) { saveT = performance.now(); void net.save(me); } }
+function persist(now = false) { if (!me) return; me.pos = (zone === 'apt' || (zone === 'out' && isInsideMarket(P.x, P.z))) ? { x: 15.0, y: 0, z: APT_DOOR.outZ, ry: hero.group.rotation.y } : { x: P.x, y: 0, z: P.z, ry: hero.group.rotation.y }; players.set(me.id, me); if (now) { saveT = performance.now(); void net.save(me); } }
 // ---------- GTA tarzı görev motoru ----------
 const tc = (k: string) => me?.taskCounts[k] ?? 0;
 const money = () => tc('money');
@@ -728,7 +728,7 @@ $('dRadio').addEventListener('pointerdown', e => { e.preventDefault(); radioNext
 function interact() {
   if (!me || talking || fading || callOpen || tutOpen || catQ.popup || aptPinOpen) return;
   if (nearAptDoor()) { openAptPin(); return; }
-  if (nearRoofExit()) { exitRoof(); return; }
+  if (nearAptExit()) { exitApt(); return; }
   if (nearBbq()) { interactBbq(); return; }
   if (catQ.interact()) return;
   if (driving) { if (Math.abs(driving.v) < 3) exitVehicle(); else toast('Önce yavaşla 🚦', 1400); return; }
@@ -1026,13 +1026,13 @@ function loop(now: number) {
       const sprint = keys.shift || sprintToggle || !!joy.full;
       const sp = (sprint ? 7.8 : 4.4) * m;
       P.x += dx * sp * dt; P.z += dz * sp * dt;
-      if (zone === 'roof') { P.y = world.roofY; world.roofCollide(P); }
+      if (zone === 'apt') { world.aptCollide(P); }
       else { P.y = 0; world.collide(P); vehiclePush(); separatePlayer(); }
       const target = camMode === 'first' ? yaw + Math.PI : Math.atan2(dx, dz);
       let d = target - hero.group.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); hero.group.rotation.y += d * Math.min(1, dt * 12);
       heroSpeed = sp;
     } else heroSpeed = 0;
-    if (zone === 'roof') P.y = world.roofY;
+    if (zone === 'apt') world.aptCollide(P);
     if (bbqState === 'cooking') {
       bbqProg += dt;
       if (bbqProg >= 2.6) {
@@ -1059,10 +1059,11 @@ function loop(now: number) {
   const head = new THREE.Vector3(P.x, P.y + 1.55, P.z);
   if (driving) zone = 'out';
   const inZone = zone === 'in';
-  const onRoof = zone === 'roof';
-  world.roofGroup.visible = !!(me && onRoof); // çatı terası yalnız üstündeyken çizilir (dışarıdaki çizim çağrısı değişmez)
-  if (me) { ambience.setEnv(inZone || onRoof, world.night); ambience.update(); }
-  world.marketUpper.visible = !(me && inZone);
+  const inApt = zone === 'apt';
+  const onTerrace = inApt && P.y >= APT_TOP_Y - 0.5 && P.x < -2.2;
+  world.aptGroup.visible = !!(me && inApt); // apartman + çatı terası yalnız içindeyken çizilir (dışarıda 0 ekstra çağrı)
+  if (me) { ambience.setEnv(inZone || (inApt && !onTerrace), world.night); ambience.update(); }
+  world.marketUpper.visible = !(me && (inZone || inApt));
   world.setInside(!!(me && inZone));
   if (!me) { intro += dt * .05; camPos.set(Math.sin(intro) * 46, 24, 12 + Math.cos(intro) * 46); if (camPos.z < 24) camPos.z = 24 + (24 - camPos.z) * .2; camera.position.lerp(camPos, .04); camera.lookAt(0, 4, 8); }
   else if (camMode === 'first') { hero.bodyVisible = false; hero.plateVisible = false; camera.position.set(P.x, P.y + 1.62, P.z); camera.lookAt(P.x + Math.sin(yaw + Math.PI) * Math.cos(pitch) * 10, P.y + 1.62 - Math.sin(pitch) * 10, P.z + Math.cos(yaw + Math.PI) * Math.cos(pitch) * 10); }
@@ -1072,17 +1073,22 @@ function loop(now: number) {
     if (camMode === 'orbit') { orbitAng += dt * .05; want = new THREE.Vector3(P.x + Math.sin(orbitAng) * 26, P.y + 30, P.z + Math.cos(orbitAng) * 26); }
     else {
       if (driving) { head.set(driving.x, 2.1, driving.z); if (performance.now() - camDragAt > 1500) { let dd = driving.h + Math.PI - yaw; dd = Math.atan2(Math.sin(dd), Math.cos(dd)); yaw += dd * Math.min(1, dt * 2.5); } }
-      const d = driving ? (driving.id === 'ford' ? 11 : 9) : inZone ? Math.min(dist, 4.8) : dist; want = new THREE.Vector3(P.x + Math.sin(yaw) * Math.cos(pitch) * d, P.y + 1.55 + Math.sin(pitch) * d, P.z + Math.cos(yaw) * Math.cos(pitch) * d);
+      const d = driving ? (driving.id === 'ford' ? 11 : 9) : inZone ? Math.min(dist, 4.8) : (inApt && !onTerrace) ? Math.min(dist, 3.6) : dist; want = new THREE.Vector3(P.x + Math.sin(yaw) * Math.cos(pitch) * d, P.y + 1.55 + Math.sin(pitch) * d, P.z + Math.cos(yaw) * Math.cos(pitch) * d);
       const dir = want.clone().sub(head), len = dir.length(); dir.normalize(); ray.set(head, dir); ray.far = len;
-      if (!onRoof) { const hit = (driving ? ray.intersectObjects([...world.blockers, world.marketUpper], true) : ray.intersectObjects(world.blockers, false))[0]; if (hit) want = head.clone().addScaledVector(dir, Math.max(.6, hit.distance - (driving ? 1 : .3))); }
+      if (!inApt) { const hit = (driving ? ray.intersectObjects([...world.blockers, world.marketUpper], true) : ray.intersectObjects(world.blockers, false))[0]; if (hit) want = head.clone().addScaledVector(dir, Math.max(.6, hit.distance - (driving ? 1 : .3))); }
       if (inZone) { want.x = Math.max(-13.5, Math.min(13.5, want.x)); want.z = Math.max(-9.5, Math.min(9.5, want.z)); want.y = Math.min(Math.max(want.y, .5), 3.9); }
-      else if (!driving && !onRoof) { // dış kamera market cephesinin içine girmesin
-        const bx = (q: THREE.Vector3) => q.x > -14.8 && q.x < 14.8 && q.z > -10.8 && q.z < 10.8 && q.y < 14.4;
+      else if (inApt && !onTerrace) {
+        want.x = Math.max(-9.6, Math.min(9.6, want.x)); want.z = Math.max(-7.6, Math.min(7.2, want.z));
+        const fBase = Math.floor(P.y / APT_FLOOR_H + 0.15) * APT_FLOOR_H;
+        want.y = Math.min(Math.max(want.y, P.y + 0.45), Math.max(P.y + 2.5, fBase + APT_FLOOR_H - 0.35));
+      } else if (!driving && !inApt) { // dış kamera market cephesinin içine girmesin
+        const maxX = world.facadeLoaded ? 10.4 : 14.8;
+        const bx = (q: THREE.Vector3) => q.x > -14.8 && q.x < maxX && q.z > -10.8 && q.z < 10.8 && q.y < 14.4;
         const steps = Math.ceil(want.distanceTo(head) / .4); for (let i = 1; i <= steps; i++) { const q = head.clone().lerp(want, i / steps); if (bx(q)) { want = head.clone().lerp(want, Math.max(.25, (i - 1.6) / steps)); break; } }
       }
       // binaların içine girmesin (OSM binaları)
-      if (!onRoof) { const steps = Math.ceil(want.distanceTo(head) / .5); for (let i = 1; i <= steps; i++) { const q = head.clone().lerp(want, i / steps); if (world.polys.solidAt(q.x, q.y, q.z)) { want = head.clone().lerp(want, Math.max(0, (i - 1.5) / steps)); break; } } }
-      want.y = Math.max(onRoof ? world.roofY + 0.45 : .35, want.y);
+      if (!inApt) { const steps = Math.ceil(want.distanceTo(head) / .5); for (let i = 1; i <= steps; i++) { const q = head.clone().lerp(want, i / steps); if (world.polys.solidAt(q.x, q.y, q.z)) { want = head.clone().lerp(want, Math.max(0, (i - 1.5) / steps)); break; } } }
+      want.y = Math.max(onTerrace ? APT_TOP_Y + 0.45 : .35, want.y);
       // araçtayken engel kamerayı yaklaştırırsa yukarı kaldır (aracın içine girmesin)
       if (driving && want.distanceTo(head) < d * .7) { const pp = 1.15; want = new THREE.Vector3(head.x + Math.sin(yaw) * Math.cos(pp) * d, head.y + Math.sin(pp) * d, head.z + Math.cos(yaw) * Math.cos(pp) * d); }
     }
@@ -1135,7 +1141,7 @@ function updatePrompt() {
   if (o && ms && ms.prog > 0 && (o.k === 'work' || o.k === 'drive')) return show((o.k === 'drive' ? '📦 ' : '🔧 ') + esc(o.label) + '…', ms.prog / (o.dur ?? 3) * 100);
   if (driving) { $('dX').textContent = 'İn'; return show('🚐 ' + VEH_NAMES[driving.id] + (isTouch ? '' : ' · <kbd>E</kbd> in · <kbd>H</kbd> korna · <kbd>R</kbd> radyo'), 0, 'İn'); }
   if (!fading && nearAptDoor()) return show('<kbd>E</kbd>🔐 Apartman girişi (şifreli)', 0, '🔐');
-  if (!fading && nearRoofExit()) return show('<kbd>E</kbd>🚪 Apartmandan in (dışarı)', 0, '🚪');
+  if (!fading && nearAptExit()) return show('<kbd>E</kbd>🚪 Sokağa çık (dışarı)', 0, '🚪');
   if (nearBbq()) {
     if (bbqState === 'off') return show('<kbd>E</kbd>🔥 Mangalı yak', 0, '🔥');
     if (bbqState === 'lit') return show('<kbd>E</kbd>🍢 Köfte / sucuk pişir', 0, '🍢');
