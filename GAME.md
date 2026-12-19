@@ -160,3 +160,9 @@ Apartman kapısı duvardan yaklaşık 2,86 m açıktaydı: v2'deki gibi `bb.max.
 - **Şarküteri / kuruyemiş & manav:** Arka-sol köşede kırmızı fayans duvar + üst kare aspiratör, kavisli cam kuruyemiş dolabı, kırmızı `NESCAFÉ` rafı, kahverengi `Tadım` standı, sol koridorda 5 L mavi kapaklı su şişeleri (InstancedMesh) ve plastik manav kasaları; ön manav kasası çarpışması (-8,6, 8,4) görev noktasına 18 cm açıklık bırakacak şekilde geri çekildi.
 - **Bodrum düzeltmesi:** `exitDepo()` çıkışında `depoGroup.visible = false` senkron olarak kapatılır.
 - Yedek: `yedek-market-ici-foto-oncesi` (cebeb21).
+
+## Market dış cephesi gerçek fotoğraf uyumu (Foto 5 · 20.12)
+- **Üst tabela:** Tüm ön cephe boyunca gümüş/gri alüminyum kompozit bant, sağ-ortada büyük beyaz konturlu mercan-kırmızı `PEHLİVAN` yazısı, sağ kapı üstünde `Pehlivan MARKET` tabelası.
+- **Kenar kapılar:** `Sol kapı` (`x=-12,8`) ve `Sağ kapı` (`x=8,8`) ön cephenin en sol ve en sağ kenarlarına hizalandı; her birinde koyu çerçeveli cam kapı ve 3 siyah granit basamak var.
+- **Orta vitrinler & dış donatılar:** Ortada kapı yok; baklava desenli metal güvenlik ızgarası, orta-sağda kırmızı `ALGIDA / M mini` afişi, kaldırımda koruma kafesli ve beyaz oluklu yağmur çatılı 2 klima motoru, sol klima yanında eğik metal sergi rafı, en solda kırmızı `ALGIDA` tezgâhı + kırmızı şemsiye ve yeşil ağaç eklendi (tüm statik parçalar tek mesh'te birleşik, çarpışmalı).
+- Yedek: `yedek-dis-cephe-foto-oncesi` (9e97c60).

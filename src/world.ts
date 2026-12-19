@@ -22,7 +22,7 @@ export const MARKET_MODEL_CONFIG = {
   position: { x: (28 / 1.643) * 0.05, y: (28 / 1.643) * 0.951, z: 10.2 - (20 / 1.097) * 0.545 },
 };
 /** Ön cephe kenar kapıları (dünya x): sol köşeye yakın sol kapı, GLB'deki kapı/basamak hizasındaki sağ kapı. Ortadan giriş yok. */
-export const FRONT_DOORS = { left: -12.4, right: 11.2 };
+export const FRONT_DOORS = { left: -12.8, right: 8.8 };
 /** Sağ yan duvara gömülü şifreli apartman giriş kapısı (şifre: 493), 4 katlı apartman ve çatı katı teras mangal noktaları */
 export const APT_DOOR = { x: 10.06, z: -7.2, outX: 11.2, outZ: -7.2 };
 export const APT_FLOOR_H = 3.6;
@@ -1564,22 +1564,93 @@ export class World {
     // yükleme rampası ve kamyon
     this.box(4.6, .12, 4.4, '#8c939a', 11.5, .06, -12.2, { cast: false, map: '#8c939a' });
     this.truck(11.5, -19.6);
-    // market önü: kepenk ızgaraları, Algida afişleri, klimalar, sandık dondurucu, şemsiye, meyve tezgâhı
-    const grill = canvasTex(64, 64, (g, w) => { g.clearRect(0, 0, w, w); g.strokeStyle = 'rgba(70,74,78,.9)'; g.lineWidth = 3; for (let i = 0; i < w; i += 8) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, w); g.stroke(); g.beginPath(); g.moveTo(0, i); g.lineTo(w, i); g.stroke(); } }, 8, 2);
-    for (const cx of [-8, 8]) { const gr = this.box(11.6, 1.1, .03, new THREE.MeshStandardMaterial({ map: grill, transparent: true, alphaTest: .2, side: THREE.DoubleSide }), cx, 2.65, 10.2, { cast: false }); gr.renderOrder = 3; this.facadeHide.push(gr); }
-    const algida = canvasTex(128, 160, (g) => { g.fillStyle = '#e30613'; g.fillRect(0, 0, 128, 160); g.fillStyle = '#fff'; g.beginPath(); g.arc(64, 50, 34, 0, 7); g.fill(); g.fillStyle = '#e30613'; g.font = '900 22px system-ui'; g.textAlign = 'center'; g.fillText('Algida', 64, 58); g.fillStyle = '#f7c948'; g.beginPath(); g.moveTo(44, 100); g.lineTo(84, 100); g.lineTo(64, 150); g.fill(); g.fillStyle = '#7b3f20'; g.beginPath(); g.arc(64, 98, 20, Math.PI, 0); g.fill(); });
-    for (const x of [-11, -6, 5, 11.5]) { const ps = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.4), new THREE.MeshStandardMaterial({ map: algida })); ps.position.set(x, 1.5, 10.1); this.scene.add(ps); this.facadeHide.push(ps); }
-    for (const [w, h, x, y] of [[.06, 3.2, -2.05, 1.6], [.06, 3.2, 2.05, 1.6], [4.1, .12, 0, 3.2]] as const) this.facadeHide.push(this.box(w, h, .1, '#c8202f', x, y, 10.1));
-    for (const x of [-12.6, -4.2]) this.facadeHide.push(this.box(.9, .6, .35, '#e9ecee', x, 2.9, 10.35));
-    this.box(1.3, .85, .7, '#f6f7f8', 4.3, .43, 10.75, { solid: true });
-    // manav tezgâhı ve şemsiye sol kapının (x≈-12.4) önünden ortaya kaydırıldı
-    const um = new THREE.Mesh(new THREE.ConeGeometry(1.9, .8, 8, 1, true), mat('#d81e2c', { side: THREE.DoubleSide })); um.position.set(-5.6, 2.6, 11.2); this.scene.add(um);
-    this.box(.06, 2.6, .06, '#ddd', -5.6, 1.3, 11.2); this.addProp(-5.6, 11.2, .1);
-    this.box(2.2, .7, .8, '#8b5a2b', -8.7, .35, 10.75, { solid: true });
-    for (let k = 0; k < 6; k++) this.box(.55, .25, .3, ['#f27d16', '#e8442f', '#9bc23b', '#ffcf1f'][k % 4], -9.4 + (k % 3) * .7, .82, 10.6 + Math.floor(k / 3) * .35);
-    const aw = this.box(2.6, .08, 1.1, '#2f855a', -8.7, 2.2, 10.9); aw.rotation.x = .25;
-    // dış klima ve konteyner
-    this.box(1.4, .95, .6, '#d8dce0', -10.5, .5, 10.5, { solid: true });
+    // market önü (Foto 5): gümüş kompozit üst tabela + mercan-kırmızı PEHLİVAN, iki kenarda siyah granit basamaklı kapılar, ortada baklava ızgara + Algida afişi + kafesli 2 klima motoru + metal raf, solda kırmızı ALGIDA tezgâh & şemsiye & ağaç
+    const fg = new THREE.Group();
+    const FB = (w: number, h: number, d: number, c: THREE.Material | string, x: number, y: number, z: number) => this.box(w, h, d, c, x, y, z, { parent: fg, cast: false });
+    // 1. Gümüş/gri alüminyum kompozit üst tabela bandı (x -14.2..+10.06, z=10.12)
+    FB(24.4, 1.12, .24, '#cfd5dc', -2.07, 3.82, 10.12);
+    for (let x = -12; x <= 8; x += 4) FB(.04, 1.12, .26, '#9aa3ad', x, 3.82, 10.12);
+    FB(24.4, .08, .28, '#7c8590', -2.07, 3.26, 10.12);
+    // 2. İki kenar giriş kapısı (Sol x=-12.8, Sağ x=8.8): koyu çerçeveli cam kapı + 3 siyah granit basamak
+    for (const dx of [FRONT_DOORS.left, FRONT_DOORS.right]) {
+      FB(2.1, .14, .16, '#23282e', dx, 3.12, 10.08);
+      for (const sx of [-1, 1]) FB(.12, 3.12, .16, '#23282e', dx + sx * 1.0, 1.56, 10.08);
+      FB(.05, .45, .06, '#d8dde2', dx + .55, 1.35, 10.16);
+      // 3 siyah granit basamak
+      FB(2.3, .14, .95, '#1d2024', dx, .07, 10.55);
+      FB(2.3, .14, .65, '#25292e', dx, .21, 10.4);
+      FB(2.3, .14, .36, '#2d3238', dx, .35, 10.25);
+    }
+    // 3. Orta vitrin bölümleri (kapısız: x -11.4..+7.4): koyu vitrin çerçevesi + 2 kafesli klima motoru + eğik metal raf
+    FB(19.0, .48, .18, '#3a4046', -2.0, .24, 10.08);
+    for (const px of [-11.5, -5.8, -0.8, 4.2, 7.5]) FB(.14, 3.2, .18, '#2b3036', px, 1.6, 10.08);
+    // İki dış klima motoru (x=-4.2 ve x=1.0, z=10.68) — açık gri koruma kafesi + beyaz oluklu yağmur çatısı
+    for (const ax of [-4.2, 1.0]) {
+      FB(1.3, .95, .56, '#e5e9ed', ax, .52, 10.62); // klima gövdesi
+      FB(.44, .44, .05, '#2b3036', ax - .24, .56, 10.91); // fan ızgarası
+      // koruma kafesi dikmeleri + beyaz oluklu üst çatı
+      for (const sx of [-.75, .75]) for (const sz of [-.38, .38]) FB(.05, 1.18, .05, '#9aa2ab', ax + sx, .59, 10.68 + sz);
+      FB(1.56, .05, .82, '#9aa2ab', ax, 1.18, 10.68);
+      const roof = FB(1.75, .06, 1.05, '#f4f6f8', ax, 1.28, 10.74); roof.rotation.x = .18;
+      this.colliders.push({ minX: ax - .82, maxX: ax + .82, minZ: 10.2, maxZ: 11.18 });
+    }
+    // Sol klima yanında eğik metal sergi rafı (x=-7.0, z=10.68)
+    FB(1.9, .08, .72, '#555c64', -7.0, .82, 10.65).rotation.x = .26;
+    FB(1.9, .08, .72, '#555c64', -7.0, .42, 10.72).rotation.x = .26;
+    for (const sx of [-.88, .88]) FB(.06, 1.1, .06, '#3a4046', -7.0 + sx, .55, 10.42);
+    for (let i = 0; i < 4; i++) FB(.38, .22, .32, ['#e63946', '#ffcf1f', '#2a9d8f', '#f4a261'][i], -7.65 + i * .44, .98, 10.66);
+    this.colliders.push({ minX: -8.0, maxX: -6.0, minZ: 10.25, maxZ: 11.1 });
+    // 4. En solda kırmızı ALGIDA tezgâh/dondurma dolabı + şemsiye direği/tabanı + yeşil ağaç
+    FB(1.6, .88, .85, '#d81e2c', -15.6, .44, 10.75);
+    FB(1.64, .06, .88, '#f8fafc', -15.6, .90, 10.75);
+    FB(.55, .14, .55, '#c8202f', -15.6, .07, 11.6); // şemsiye kırmızı tabanı
+    FB(.06, 2.55, .06, '#e2e6ea', -15.6, 1.35, 11.6); // direk
+    // Sol köşede yapraklı yeşil ağaç (x=-17.8, z=10.3)
+    FB(.32, 2.2, .32, '#6b4a2b', -17.8, 1.1, 10.3);
+    this.colliders.push({ minX: -16.5, maxX: -14.7, minZ: 10.25, maxZ: 11.95 });
+    this.colliders.push({ minX: -18.2, maxX: -17.4, minZ: 9.9, maxZ: 10.7 });
+    this.mergeStaticInto(fg);
+    // Ağaç tacı + kırmızı ALGIDA şemsiyesi
+    const treeTop = new THREE.Mesh(new THREE.DodecahedronGeometry(1.45, 1), mat('#2f8545', { roughness: .85 }));
+    treeTop.position.set(-17.8, 3.05, 10.3); fg.add(treeTop);
+    const um = new THREE.Mesh(new THREE.ConeGeometry(1.85, .75, 8, 1, true), mat('#d81e2c', { side: THREE.DoubleSide }));
+    um.position.set(-15.6, 2.65, 11.6); fg.add(um);
+    // Tabela: sağ-ortada büyük mercan-kırmızı beyaz konturlu PEHLİVAN + sağ kapı üstünde Pehlivan MARKET
+    const pehTex = canvasTex(1024, 256, (c, w, h) => {
+      c.clearRect(0, 0, w, h);
+      c.font = '900 165px system-ui,sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.lineWidth = 18; c.strokeStyle = '#ffffff'; c.strokeText('PEHLİVAN', w / 2, h / 2 + 6);
+      c.fillStyle = '#e5484d'; c.fillText('PEHLİVAN', w / 2, h / 2 + 6);
+    });
+    const pehSign = new THREE.Mesh(new THREE.PlaneGeometry(8.2, 1.15), new THREE.MeshBasicMaterial({ map: pehTex, transparent: true }));
+    pehSign.position.set(2.4, 3.84, 10.26); fg.add(pehSign);
+    const pmLintel = signPlane('Pehlivan MARKET', 2.0, .32, '#23282e', '#ffcf1f');
+    pmLintel.position.set(FRONT_DOORS.right, 3.08, 10.18); fg.add(pmLintel);
+    // Kapı camları (koyu yansıtıcı cam)
+    const dGlassM = new THREE.MeshPhysicalMaterial({ color: '#8ab8d4', roughness: .08, metalness: .2, transparent: true, opacity: .48 });
+    for (const dx of [FRONT_DOORS.left, FRONT_DOORS.right]) {
+      const dg = new THREE.Mesh(new THREE.PlaneGeometry(1.88, 2.95), dGlassM); dg.position.set(dx, 1.56, 10.12); fg.add(dg);
+    }
+    // Orta vitrin baklava desenli metal güvenlik ızgarası + orta-sağ kırmızı Algida / M mini afişi
+    const algida = canvasTex(256, 320, (c) => {
+      c.fillStyle = '#e30613'; c.fillRect(0, 0, 256, 320);
+      c.fillStyle = '#ffffff'; c.beginPath(); c.arc(128, 86, 56, 0, 7); c.fill();
+      c.fillStyle = '#e30613'; c.font = '900 36px system-ui'; c.textAlign = 'center'; c.fillText('ALGIDA', 128, 98);
+      c.fillStyle = '#ffcf1f'; c.font = '900 30px system-ui'; c.fillText('M mini', 128, 186);
+      c.fillStyle = '#f7c948'; c.beginPath(); c.moveTo(96, 210); c.lineTo(160, 210); c.lineTo(128, 296); c.fill();
+      c.fillStyle = '#6b3a1e'; c.beginPath(); c.arc(128, 210, 32, Math.PI, 0); c.fill();
+    });
+    const algPost = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 2.4), new THREE.MeshStandardMaterial({ map: algida, roughness: .5 }));
+    algPost.position.set(3.2, 1.8, 10.10); fg.add(algPost);
+    const algFront = new THREE.Mesh(new THREE.PlaneGeometry(1.4, .65), new THREE.MeshStandardMaterial({ map: algida, roughness: .5 }));
+    algFront.position.set(-15.6, .48, 11.2); fg.add(algFront);
+    const diamTex = canvasTex(64, 64, (c, w) => {
+      c.clearRect(0, 0, w, w); c.strokeStyle = 'rgba(55,62,70,.92)'; c.lineWidth = 4;
+      c.beginPath(); c.moveTo(0, 32); c.lineTo(32, 0); c.lineTo(64, 32); c.lineTo(32, 64); c.closePath(); c.stroke();
+    }, 28, 4);
+    const meshPlane = new THREE.Mesh(new THREE.PlaneGeometry(18.8, 2.65), new THREE.MeshBasicMaterial({ map: diamTex, transparent: true, alphaTest: .25, side: THREE.DoubleSide }));
+    meshPlane.position.set(-2.0, 1.82, 10.16); fg.add(meshPlane);
+    this.scene.add(fg);
     this.box(1.6, 1.2, 1.1, '#2d6a3e', -19.5, .6, 12.2, { solid: true, map: '#2d6a3e' });
     // sokak levhası
     this.box(.08, 3, .08, '#666', 14.8, 1.5, 11.2, { solid: true });

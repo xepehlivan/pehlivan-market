@@ -295,8 +295,8 @@ function interactBbq() {
 interface Door { name: string; auto: boolean; out: { x: number; z: number }; inn: { x: number; z: number }; toIn: { x: number; z: number; ry: number; yaw: number }; toOut: { x: number; z: number; ry: number; yaw: number }; w: number }
 const DOORS: Door[] = [
   // ön giriş kenarlarda: sol kapı ve sağ kapı (ortadan giriş yok)
-  { name: 'Sol kapı', auto: true, out: { x: FRONT_DOORS.left, z: 10.9 }, inn: { x: FRONT_DOORS.left, z: 9.1 }, toIn: { x: FRONT_DOORS.left, z: 7.6, ry: Math.PI, yaw: 0 }, toOut: { x: FRONT_DOORS.left, z: 13.6, ry: 0, yaw: Math.PI }, w: 1.1 },
-  { name: 'Sağ kapı', auto: true, out: { x: FRONT_DOORS.right, z: 10.9 }, inn: { x: FRONT_DOORS.right, z: 9.1 }, toIn: { x: FRONT_DOORS.right, z: 7.6, ry: Math.PI, yaw: 0 }, toOut: { x: FRONT_DOORS.right, z: 13.6, ry: 0, yaw: Math.PI }, w: 1.1 },
+  { name: 'Sol kapı', auto: true, out: { x: FRONT_DOORS.left, z: 11.45 }, inn: { x: FRONT_DOORS.left, z: 9.1 }, toIn: { x: FRONT_DOORS.left, z: 7.6, ry: Math.PI, yaw: 0 }, toOut: { x: FRONT_DOORS.left, z: 13.4, ry: 0, yaw: Math.PI }, w: 1.2 },
+  { name: 'Sağ kapı', auto: true, out: { x: FRONT_DOORS.right, z: 11.45 }, inn: { x: FRONT_DOORS.right, z: 9.1 }, toIn: { x: FRONT_DOORS.right, z: 7.6, ry: Math.PI, yaw: 0 }, toOut: { x: FRONT_DOORS.right, z: 13.4, ry: 0, yaw: Math.PI }, w: 1.2 },
   { name: 'Depo kapısı', auto: false, out: { x: 11.5, z: -10.8 }, inn: { x: 11.5, z: -9.4 }, toIn: { x: 11.5, z: -7.2, ry: 0, yaw: Math.PI }, toOut: { x: 11.5, z: -13.6, ry: Math.PI, yaw: 0 }, w: 1.4 },
 ];
 function nearDoor(r = 1.7): { d: Door; dist: number } | null {
