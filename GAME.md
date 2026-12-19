@@ -126,3 +126,10 @@ Meshy ücretsiz plan modelleri CC BY 4.0 lisanslıdır. Oyunda görünür bir ye
 
 ### Kapı bitişik (Ertuğrul: "Kapı direk binaya bitişik olsun")
 Apartman kapısı duvardan yaklaşık 2,86 m açıktaydı: v2'deki gibi `bb.max.x + 0.04 = 17.03` konumuna konmuştu; bu değer tüm GLB'nin en dış noktası (ön taraftaki çıkıntı), zemin katın sağ duvarı değil. Zemin kat sağ duvar yüzü z=−8,6'da ölçümle x≈14,15 çıktı. Kapının arka yüzü artık bu yüze 3 cm gömülü (grup x=14,21), arada boşluk yok; tabela, saçak ve diyafon da kapıyla birlikte duvara geldi. Etkileşim noktası ve çatıdan iniş noktası değişmedi (oyuncu 15,6'da duruyor) ve eskisi gibi çalışıyor. Geri dönüş etiketi: `yedek-kapi-bitisik-oncesi` (→ 1f39017).
+
+## Market içi kırmızı kasa, içecek dolabı ve manav kasaları (19.12)
+- **Kasa:** mevcut kırmızı kasa tezgâhı korundu; üzerine koyu baza, sarı şerit, gri metal üstte siyah konveyör bandı ve silindirleri, barkod okuyucu camı, kasiyer ekranı ve tuş takımı eklendi. Kasanın sağ yanında, sigara dolabıyla arasındaki boşlukta 5 adet yarı saydam mavi 19 L su damacanası (2×2 + üstte 1) duruyor.
+- **İçecek dolabı:** ofis ön duvarının önünde (x≈10,8, z≈2,5) yeşil çerçeveli, iki cam kapılı ve kulplu yüksek dolap. Işıklı arka panelde canvas dokulu şişe/kutu sıraları (su, ayran, soda, meyve suyu, kola) ve "🥤 SOĞUK İÇECEK" tabelası var. Görev "İçecek dolabını doldur" arkadaki eski dolapta (x −5, z −8,1) kalıyor, etkilenmez.
+- **Manav kasaları:** ön vitrinin iç tarafında (x −8,8..−4,4, z≈8,95) içeri doğru eğik 5 ahşap kasa: domates, elma, portakal, muz, salatalık; her birinde sarı fiyat etiketi. Sol kapı (x −12,4), sağ kapı ve sepetler (x 3,7..5,4) açık; "Sebzeleri manava taşı" noktası (−8,6, 8,4) kasaların hemen önünde erişilebilir.
+- Hepsi iç mekân grubunda (interiorGroup): dışarıdayken gizlenir, dışarıya taşmaz. Dokusuz statik parçalar prop başına tek vertex-color mesh'te birleşir; damacanalar ve meyveler InstancedMesh. Damacanalar, dolap ve kasalar için çarpışma kutusu eklendi; kasa/kuyruk görev noktaları (8, 4,3), (6,5, 6,8), (9,6, 4,3) boş kalır.
+- Yedek: yedek-kasa-dolap-manav-oncesi (c2ba156).

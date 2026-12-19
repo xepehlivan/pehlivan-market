@@ -399,6 +399,157 @@ export class World {
   }
 
   /** Sağ arka giriş: sağ yan duvarda (x=14, z≈-6.5) kapı görseli + "ARKA GİRİŞ" tabelası, içeride de aynı kapı */
+
+  /** dokusuz, opak, gece değişmeyen parçaları tek vertex-color mesh'te birleştirir (iç mekân çizim çağrısını düşük tutar) */
+  private mergeStaticInto(g: THREE.Group) {
+    g.updateMatrixWorld(true);
+    const night = new Set<THREE.Material>(NIGHT.mats);
+    const list = g.children.filter(o => { const m = o as THREE.Mesh; return m.isMesh && !(m as unknown as THREE.InstancedMesh).isInstancedMesh && !(m as unknown as {isSprite?: boolean}).isSprite && !Array.isArray(m.material) && (m.material as THREE.MeshStandardMaterial).isMeshStandardMaterial && !(m.material as THREE.MeshStandardMaterial).map && !night.has(m.material as THREE.Material) && !(m.material as THREE.Material).transparent; }) as THREE.Mesh[];
+    if (list.length < 2) return;
+    const inv = g.matrixWorld.clone().invert();
+    const geos = list.map(m => {
+      const gg = m.geometry.clone().applyMatrix4(inv.clone().multiply(m.matrixWorld));
+      for (const k of Object.keys(gg.attributes)) if (!['position', 'normal', 'uv'].includes(k)) gg.deleteAttribute(k);
+      if (!gg.attributes.normal) gg.computeVertexNormals();
+      if (!gg.attributes.uv) gg.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(gg.attributes.position.count * 2), 2));
+      const c = (m.material as THREE.MeshStandardMaterial).color, n = gg.attributes.position.count, arr = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) { arr[i * 3] = c.r; arr[i * 3 + 1] = c.g; arr[i * 3 + 2] = c.b; }
+      gg.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+      return gg.index ? gg.toNonIndexed() : gg;
+    });
+    const merged = mergeGeometries(geos, false); if (!merged) return;
+    const mm = new THREE.Mesh(merged, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .62, metalness: .08 }));
+    mm.receiveShadow = true; mm.castShadow = list.some(m => m.castShadow);
+    for (const m of list) { g.remove(m); m.geometry.dispose(); }
+    g.add(mm);
+  }
+  private propGroup(x: number, z: number) { const g = new THREE.Group(); g.position.set(x, 0, z); this.scene.add(g); return g; }
+
+  /** Kırmızı kasa ayrıntıları: gri metal üstte konveyör bandı + barkod okuyucu camı, kasiyer ekranı/tuş takımı, koyu baza ve sarı şerit; yanında 19 L su damacanaları */
+  private checkoutDetails() {
+    const g = this.propGroup(8, 5.5);
+    const B = (w: number, h: number, d: number, c: THREE.Material | string, x: number, y: number, z: number, cast = true) => this.box(w, h, d, c, x, y, z, { parent: g, cast });
+    B(3.0, .12, 1.0, '#8f1622', 0, .06, 0);
+    B(3.02, .05, 1.02, '#ffcf1f', 0, .86, 0);
+    B(2.2, .012, .78, '#2b2f33', -.35, 1.006, 0, false);
+    for (let i = 0; i < 7; i++) B(.02, .006, .76, '#555c63', -1.35 + i * .33, 1.014, 0, false);
+    B(.36, .02, .32, '#c0c6cb', .84, .995, .22, false);
+    B(.34, .012, .3, mat('#9fdcff', { emissive: '#5ab8ff', emissiveIntensity: .35, roughness: .1 }), .84, 1.007, .22, false);
+    B(.26, .2, .03, '#1b1f23', 1.0, 1.2, -.2, false);
+    B(.3, .03, .2, '#3a4046', 1.0, 1.355, -.1, false);
+    this.mergeStaticInto(g);
+    // su damacanaları: kasanın sağ yanında, sigara dolabı ile kasa arasındaki boşlukta 2×2 + üstte 1
+    const jg = this.propGroup(0, 0);
+    const jugM = new THREE.MeshStandardMaterial({ color: '#7cc4ee', transparent: true, opacity: .62, roughness: .12, metalness: .02 });
+    const body = new THREE.CylinderGeometry(.155, .15, .4, 10), shoulder = new THREE.CylinderGeometry(.055, .155, .1, 10), neck = new THREE.CylinderGeometry(.05, .05, .08, 8);
+    for (const [x, z] of [[10.0, 5.3], [10.42, 5.3], [10.0, 5.74], [10.42, 5.74], [10.21, 5.52]] as const) {
+      const y0 = x === 10.21 ? .5 : 0;
+      for (const [geo, yy] of [[body, .2], [shoulder, .45], [neck, .54]] as const) { const m = new THREE.Mesh(geo, jugM); m.position.set(x, y0 + yy, z); jg.add(m); }
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(.056, .056, .04, 8), mat('#1f6fd1')); cap.position.set(x, y0 + .6, z); jg.add(cap);
+    }
+    const caps = jg.children.filter(c => (c as THREE.Mesh).material !== jugM);
+    void caps;
+    this.mergeStaticInto(jg);
+    const jugGlass = new THREE.Group(); // şeffaf gövdeler ayrı kalır: tek InstancedMesh
+    jg.children.slice().forEach(c => { if ((c as THREE.Mesh).material === jugM) { jg.remove(c); jugGlass.add(c); } });
+    const jm = jugGlass.children as THREE.Mesh[];
+    if (jm.length) {
+      // geometri türüne göre grupla
+      const byGeo = new Map<THREE.BufferGeometry, THREE.Mesh[]>();
+      for (const m of jm) { let a = byGeo.get(m.geometry); if (!a) byGeo.set(m.geometry, a = []); a.push(m); }
+      const o = new THREE.Object3D();
+      for (const [geo, ms] of byGeo) { const im = new THREE.InstancedMesh(geo, jugM, ms.length); ms.forEach((m, i) => { o.position.copy(m.position); o.updateMatrix(); im.setMatrixAt(i, o.matrix); }); jg.add(im); for (const m of ms) jugGlass.remove(m); }
+    }
+    this.colliders.push({ minX: 9.83, maxX: 10.6, minZ: 5.12, maxZ: 5.92 });
+  }
+
+  /** Yeşil çerçeveli cam kapılı içecek dolabı: ofis ön duvarında (z=2), ışıklı arka panelde canvas şişe/kutu sıraları (su, ayran, soda, meyve suyu), yarı saydam cam kapılar + kulplar */
+  private drinkCooler() {
+    const g = this.propGroup(10.8, 2.5);
+    const B = (w: number, h: number, d: number, c: THREE.Material | string, x: number, y: number, z: number, cast = true) => this.box(w, h, d, c, x, y, z, { parent: g, cast });
+    const green = '#189c4b', greenD = '#0f7a39';
+    B(2.4, .12, .78, '#2b2f33', 0, .06, 0);
+    B(2.4, 2.0, .06, greenD, 0, 1.12, -.36);
+    for (const sx of [-1, 1]) B(.09, 2.0, .78, green, sx * 1.155, 1.12, 0);
+    B(2.4, .1, .78, green, 0, 2.07, 0);
+    B(2.22, .08, .72, green, 0, .2, 0);
+    B(2.4, .26, .8, greenD, 0, 2.25, 0);
+    const tex = canvasTex(512, 512, (c, w, h) => {
+      c.fillStyle = '#eaf6ff'; c.fillRect(0, 0, w, h);
+      const rows = 5, rh = h / rows;
+      const kinds = [
+        { body: '#bfe3f7', cap: '#1f6fd1', label: '#ffffff' },
+        { body: '#f4f1e6', cap: '#2f9e44', label: '#2f9e44' },
+        { body: '#3aa655', cap: '#d9dde1', label: '#ffffff' },
+        { body: '#f6a623', cap: '#e8590c', label: '#fff3bf' },
+        { body: '#e03131', cap: '#c92a2a', label: '#ffffff' },
+      ];
+      for (let r = 0; r < rows; r++) {
+        const yb = r * rh;
+        for (let i = 0; i < 7; i++) {
+          const k = kinds[(r + i) % kinds.length], x = 14 + i * 70, bw = 46, bh = rh - 34;
+          c.fillStyle = k.body; c.beginPath(); c.roundRect(x, yb + 22, bw, bh, 9); c.fill();
+          c.fillStyle = k.cap; c.fillRect(x + bw / 2 - 8, yb + 10, 16, 14);
+          c.fillStyle = k.label; c.fillRect(x + 3, yb + 22 + bh * .38, bw - 6, bh * .26);
+          c.fillStyle = 'rgba(255,255,255,.45)'; c.fillRect(x + 6, yb + 28, 6, bh - 16);
+        }
+        c.fillStyle = '#c7d2da'; c.fillRect(0, yb + rh - 8, w, 8);
+        c.fillStyle = '#ffcf1f'; c.fillRect(0, yb + rh - 8, w, 3);
+      }
+    });
+    const back = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 1.8), new THREE.MeshStandardMaterial({ map: tex, emissive: '#ffffff', emissiveMap: tex, emissiveIntensity: .55, roughness: .6 }));
+    back.position.set(0, 1.12, -.325); g.add(back);
+    for (let r = 1; r < 5; r++) B(2.2, .025, .5, '#dfe6ea', 0, .24 + r * .36, -.07, false);
+    B(.07, 1.84, .05, green, -1.07, 1.12, .37, false); B(.07, 1.84, .05, green, 1.07, 1.12, .37, false); B(.06, 1.84, .05, green, 0, 1.12, .37, false);
+    B(2.2, .06, .05, green, 0, 2.01, .37, false); B(2.2, .06, .05, green, 0, .23, .37, false);
+    for (const sx of [-1, 1]) B(.035, .7, .04, '#d8dde2', sx * .09, 1.15, .42, false);
+    this.mergeStaticInto(g);
+    const glass = new THREE.MeshPhysicalMaterial({ color: '#d6eefb', roughness: .05, metalness: .05, transparent: true, opacity: .26, depthWrite: false });
+    for (const sx of [-1, 1]) { const gp = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 1.72), glass); gp.position.set(sx * .535, 1.12, .372); gp.renderOrder = 2; g.add(gp); }
+    const sg = signPlane('🥤 SOĞUK İÇECEK', 2.1, .22, '#0f7a39', '#ffffff'); sg.position.set(0, 2.25, .405); g.add(sg);
+    this.colliders.push({ minX: 9.6, maxX: 12.0, minZ: 2.1, maxZ: 2.92 });
+    this.mapRects.push({ x: 10.8, z: 2.5, w: 2.4, d: .8, c: '#189c4b' });
+  }
+
+  /** Manav kasaları: manav tezgâhının önünde, müşteriye doğru eğik ahşap kasalar; renkli meyve/sebze yığınları ve sarı fiyat etiketleri */
+  private produceCrates() {
+    // ön vitrin boyunca (x -8.8..-4.4, z≈8.95): sol kapı (x -12.4) ve sepetler (x 3.7..5.4) ile görev noktaları (-8.6, 8.4) açık kalır
+    const g = this.propGroup(-6.6, 8.95);
+    const B = (w: number, h: number, d: number, c: THREE.Material | string, x: number, y: number, z: number) => this.box(w, h, d, c, x, y, z, { parent: g });
+    const wood = '#c08a4e', woodD = '#8d5e30';
+    const kinds = ['#e8442f', '#d62828', '#f5a623', '#f7d51d', '#3f8f3a'];
+    const fruit = new THREE.InstancedMesh(new THREE.SphereGeometry(.1, 7, 5), mat('#ffffff', { roughness: .5 }), 5 * 20);
+    const o = new THREE.Object3D(), col = new THREE.Color(); let fi = 0;
+    // ortak eğik tabla: ön (iç taraf, -z) alçak, arka (vitrin, +z) yüksek
+    B(4.5, .08, 1.0, '#6b7076', 0, .5, 0).rotation.x = .24;
+    for (const x of [-2.1, 0, 2.1]) { B(.07, .5, .07, '#4b5056', x, .25, -.32); B(.07, .72, .07, '#4b5056', x, .36, .34); }
+    B(4.5, .1, .06, '#4b5056', 0, .2, -.32);
+    for (let i = 0; i < 4; i++) B(.03, .05, .95, woodD, -1.32 + i * .88, .55 - .0, 0).rotation.x = .24;
+    for (let i = 0; i < 5; i++) {
+      const x = -1.76 + i * .88;
+      // kasa kenarları (eğik tablaya oturur)
+      for (const sx of [-1, 1]) B(.04, .2, .9, wood, x + sx * .42, .64 - 0 * sx, 0).rotation.x = .24;
+      B(.86, .16, .04, woodD, x, .47, -.44);
+      B(.86, .26, .04, wood, x, .78, .44);
+      for (let a = 0; a < 4; a++) for (let b = 0; b < 3; b++) {
+        const lz = -.28 + b * .27, base = .56 + lz * Math.tan(.24);
+        for (const top of [0, 1]) {
+          if (top && (a + b) % 2) continue; // üst kat seyrek: yığılmış görünüm
+          const lx = -.3 + a * .2 + (top ? .1 : 0);
+          if (top && lx > .34) continue;
+          o.position.set(x + lx, base + .1 + top * .13, lz + (top ? .02 : 0)); o.rotation.set(0, 0, 0);
+          const ban = i === 3; o.scale.set(ban ? 1.5 : 1, ban ? .7 : .95, ban ? .7 : 1); o.updateMatrix();
+          fruit.setMatrixAt(fi, o.matrix); fruit.setColorAt(fi, col.set(kinds[i]).offsetHSL(0, 0, ((a * 7 + b * 3 + top) % 5 - 2) * .025)); fi++;
+        }
+      }
+      const tag = signPlane(['DOMATES', 'ELMA', 'PORTAKAL', 'MUZ', 'SALATALIK'][i], .56, .15, '#ffcf1f', '#1b1f23');
+      tag.position.set(x, .44, -.47); tag.rotation.y = Math.PI; g.add(tag);
+    }
+    fruit.count = fi; fruit.castShadow = true; g.add(fruit);
+    this.mergeStaticInto(g);
+    this.colliders.push({ minX: -8.9, maxX: -4.3, minZ: 8.42, maxZ: 9.45 });
+  }
+
   private rearDoor() {
     const z = -6.5, frame = mat('#3a3f44', { roughness: .5 }), doorM = mat('#2f5d7c', { roughness: .45, metalness: .2 });
     for (const sx of [1, -1]) {
@@ -925,6 +1076,9 @@ export class World {
     for (let i = 0; i < 3; i++) this.box(.5, .3, .35, '#c8202f', 4 + i * .55, .15, 8.9);
     this.colliders.push({ minX: 3.7, maxX: 5.4, minZ: 8.7, maxZ: 9.1 }); // müşteri sepetleri
     this.colliders.push({ minX: 9.0, maxX: 10.2, minZ: -9.1, maxZ: -8.1 }); // depo paleti
+    this.checkoutDetails();
+    this.drinkCooler();
+    this.produceCrates();
   }
 
   private exterior() {
