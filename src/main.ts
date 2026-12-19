@@ -1,3 +1,4 @@
+import { SupermarketSim } from './sim';
 import './styles.css';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -666,6 +667,7 @@ function failMission(why: string) {
 }
 // ---- hedef rehberi: ok, ışık sütunu, GPS rotası ----
 function updateGuide(now: number, time: number) {
+  if (now >= 0 && time >= 0) return;
   const ct = catQ.target(); const tg = ct ?? objTarget(); const ti = $('targetInfo');
   if (!tg || (!ms && !ct)) { arrow.visible = false; objMark.visible = false; routePts = []; ti.classList.add('hide'); return; }
   const gp = driving ? { x: tg.x, z: tg.z, door: false } : goalPoint(tg.x, tg.z); const gd = Math.hypot(gp.x - P.x, gp.z - P.z);
@@ -744,7 +746,7 @@ function updateWorldExtras(dt: number, time: number, now: number) {
   if (driving && world.night > .3) { const h = driving.h; headL.intensity = 80 * world.night; headL.position.set(driving.x + Math.sin(h) * 2.2, 1.1, driving.z + Math.cos(h) * 2.2); headL.target.position.set(driving.x + Math.sin(h) * 16, 0, driving.z + Math.cos(h) * 16); headL.target.updateMatrixWorld(); } else headL.intensity = 0;
   if (me && starLvl > 0 && now - lastHitAt > 90000) { starLvl--; pedHits = Math.min(pedHits, starLvl); lastHitAt = now; renderHud(); }
   if (me && now - salaryAt > 300000) { salaryAt = now; addMoney(20); toast('💵 Maaş yattı: +20₺', 2200); }
-  if (me && !ms && !callOpen && !tutOpen && !talking && nextCallAt && now > nextCallAt && $('mcard').classList.contains('hide') && !police) { nextCallAt = 0; callBoss(); }
+  if (nextCallAt) nextCallAt = 0; // MO-25: no forced boss calls
 }
 let newsT = 0;
 function news(s: string) { const el = $('ticker'); el.textContent = '📰 ' + s.replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, ''); el.classList.remove('hide'); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); clearTimeout(newsT); newsT = window.setTimeout(() => el.classList.add('hide'), 7500); }
@@ -753,14 +755,16 @@ function radioNext() { if (!driving) { toast('📻 Radyo araçta çalışır', 1
 addEventListener('keydown', e => { if (!me || e.repeat) return; const t = e.target as HTMLElement; if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return; const k = e.key.toLowerCase(); if (k === 'h') horn(); else if (k === 'r' && driving) radioNext(); });
 $('dH').addEventListener('pointerdown', e => { e.preventDefault(); horn(); });
 $('dRadio').addEventListener('pointerdown', e => { e.preventDefault(); radioNext(); });
+const sim = new SupermarketSim({ scene, world, audio, heroGroup: hero.group, P, getZone: () => zone, toast, confetti });
 function interact() {
-  if (!me || talking || fading || callOpen || tutOpen || catQ.popup || aptPinOpen) return;
+  if (!me || talking || fading || callOpen || tutOpen || catQ.popup || aptPinOpen || sim.modalOpen) return;
   if (nearAptDoor()) { openAptPin(); return; }
   if (nearDepoEntry()) { enterDepo(); return; }
   if (nearDepoExit()) { exitDepo(); return; }
   if (nearAptExit()) { exitApt(); return; }
   if (nearBbq()) { interactBbq(); return; }
   if (catQ.interact()) return;
+  if (sim.interact()) return;
   if (driving) { if (Math.abs(driving.v) < 3) exitVehicle(); else toast('Önce yavaşla 🚦', 1400); return; }
   { const cp = catQ.prompt(); if (cp && !driving) { $('prompt').classList.remove('hide'); $('promptText').innerHTML = cp; $('promptFill').style.width = '0'; $('mobileAct').textContent = '🐱'; return; } }
   const nc = nearCust(); if (nc) { talk(nc); return; }
@@ -915,11 +919,11 @@ $('loginForm').addEventListener('submit', async e => {
   $('login').classList.add('hide'); $('hud').classList.remove('hide');
   ambience.setActive(true); ambience.start();
   await net.join(metaOf()); persist(true);
-  me.active = []; renderAll(); nextCallAt = performance.now() + 2500;
-  toast('Hoş geldin ' + name + '! Hacı Pehlivan birazdan arayacak 📞', 3500, true);
+  me.active = []; renderAll(); nextCallAt = 0; sim.setHudVisible(true);
+  toast('Hoş geldin ' + name + '! Pehlivan Market seni bekliyor 🛒', 3200, true);
 });
 async function logout() { if (!me) return; ambience.setActive(false); // çıkışta ambiyans susar
-  if (driving) exitVehicle(); persist(true); working = null; await net.leave(); me = null; hero.group.visible = false; for (const p of peers.values()) p.av.dispose(); peers.clear(); ms = null; renderObj(); $('hud').classList.add('hide'); $('login').classList.remove('hide'); renderKnown(); }
+  if (driving) exitVehicle(); persist(true); working = null; await net.leave(); me = null; hero.group.visible = false; for (const p of peers.values()) p.av.dispose(); peers.clear(); ms = null; renderObj(); sim.setHudVisible(false); $('hud').classList.add('hide'); $('login').classList.remove('hide'); renderKnown(); }
 addEventListener('pagehide', () => { if (me) persist(true); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && me) persist(true); ambience.setBackground(document.hidden); });
 
@@ -1078,6 +1082,7 @@ function loop(now: number) {
     updateMission(rdt);
     hero.animate(dt, heroSpeed, !!helpJob || (!!ms && ms.prog > 0 && objOf()?.k === 'work'));
     updateGuide(now, time);
+    sim.update(dt, time);
     // prompt
     if (now - uiT > 100) { uiT = now; updatePrompt(); }
     // ağ: konum yayını 10 Hz
@@ -1169,6 +1174,7 @@ function loop(now: number) {
 }
 function updatePrompt() {
   const el = $('prompt'), tx = $('promptText'), fill = $('promptFill'), act = $('mobileAct');
+  const sp = sim.getPrompt(); if (sp) { el.classList.remove('hide'); tx.innerHTML = sp.html; fill.style.width = '0'; act.textContent = sp.act; return; }
   const show = (html: string, pct = 0, a = 'E') => { el.classList.remove('hide'); tx.innerHTML = html; fill.style.width = Math.min(100, pct) + '%'; act.textContent = a; };
   if (!me) { el.classList.add('hide'); return; }
   if (helpJob) return show('💗 Yardım ediliyor…', helpJob.t / 2 * 100);
@@ -1212,4 +1218,4 @@ async function checkVersion() {
 void checkVersion(); setInterval(checkVersion, 90000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) void checkVersion(); });
 requestAnimationFrame(loop);
-(window as unknown as { __pm: unknown }).__pm = { get bbq() { return bbqState; }, get aptPinOpen() { return aptPinOpen; },  audio, ambience,  catQ, VET,  life,  get ms() { return ms; }, startMission, missionFor, callBoss, crash, callPolice, npcs, get police() { return police; }, get tutOpen() { return tutOpen; }, setClock: (c: number | null) => { clockOverride = c; dayT = 0; }, resetCd: () => { crashCd = 0; }, addXp, spawnKid, get kid() { return kid; }, traffic, scene, get zone() { return zone; }, get fading() { return fading; }, passDoor, DOORS, nearDoor, world, players, peers, get me() { return me; }, P, vehicles, get driving() { return driving; }, custs, locals, enterVehicle, exitVehicle, talk, drv, renderer, composer, bloomPass, get yaw() { return yaw; }, set yaw(v: number) { yaw = v; }, set pitch(v: number) { pitch = v; } };
+(window as unknown as { __pm: unknown }).__pm = { sim: sim.debug, get bbq() { return bbqState; }, get aptPinOpen() { return aptPinOpen; },  audio, ambience,  catQ, VET,  life,  get ms() { return ms; }, startMission, missionFor, callBoss, crash, callPolice, npcs, get police() { return police; }, get tutOpen() { return tutOpen; }, setClock: (c: number | null) => { clockOverride = c; dayT = 0; }, resetCd: () => { crashCd = 0; }, addXp, spawnKid, get kid() { return kid; }, traffic, scene, get zone() { return zone; }, get fading() { return fading; }, passDoor, DOORS, nearDoor, world, players, peers, get me() { return me; }, P, vehicles, get driving() { return driving; }, custs, locals, enterVehicle, exitVehicle, talk, drv, renderer, composer, bloomPass, get yaw() { return yaw; }, set yaw(v: number) { yaw = v; }, set pitch(v: number) { pitch = v; } };
