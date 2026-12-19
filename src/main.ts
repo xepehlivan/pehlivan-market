@@ -204,6 +204,7 @@ function exitDepo() {
   depoFade(() => {
     P.set(DEPO_ENTRY.backX, 0, DEPO_ENTRY.backZ);
     hero.group.rotation.y = 0; yaw = Math.PI; pitch = .45; zone = 'in';
+    world.depoGroup.visible = false;
     persist(true);
   });
 }

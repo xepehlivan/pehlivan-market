@@ -883,15 +883,38 @@ export class World {
     this.mergeStaticInto(g);
     const glass = new THREE.MeshPhysicalMaterial({ color: '#d6eefb', roughness: .05, metalness: .05, transparent: true, opacity: .26, depthWrite: false });
     for (const sx of [-1, 1]) { const gp = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 1.72), glass); gp.position.set(sx * .535, 1.12, .372); gp.renderOrder = 2; g.add(gp); }
-    const sg = signPlane('🥤 SOĞUK İÇECEK', 2.1, .22, '#0f7a39', '#ffffff'); sg.position.set(0, 2.25, .405); g.add(sg);
+    const sg = signPlane('Cappy', 2.1, .24, '#0f7a39', '#ffeb3b'); sg.position.set(0, 2.25, .405); g.add(sg);
+    const topG = new THREE.Group();
+    for (let i = 0; i < 4; i++) {
+      this.box(.48, .3, .58, '#c8202f', -.78 + i * .52, 2.53, 0, { parent: topG, cast: false });
+      this.box(.5, .05, .6, '#f8fafc', -.78 + i * .52, 2.53, 0, { parent: topG, cast: false });
+    }
+    this.mergeStaticInto(topG); g.add(topG);
     this.colliders.push({ minX: 9.6, maxX: 12.0, minZ: 2.1, maxZ: 2.92 });
     this.mapRects.push({ x: 10.8, z: 2.5, w: 2.4, d: .8, c: '#189c4b' });
+
+    const pg = this.propGroup(12.75, 2.5);
+    const PB = (w: number, h: number, d: number, c: THREE.Material | string, x: number, y: number, z: number) => this.box(w, h, d, c, x, y, z, { parent: pg, cast: false });
+    const blue = '#0d47a1', blueD = '#082f6e';
+    PB(1.3, .12, .78, '#2b2f33', 0, .06, 0); PB(1.3, 2.0, .06, blueD, 0, 1.12, -.36);
+    for (const sx of [-1, 1]) PB(.08, 2.0, .78, blue, sx * .61, 1.12, 0);
+    PB(1.3, .1, .78, blue, 0, 2.07, 0); PB(1.3, .26, .8, blueD, 0, 2.25, 0);
+    for (let r = 1; r < 5; r++) PB(1.12, .025, .5, '#dfe6ea', 0, .24 + r * .36, -.07);
+    PB(.06, 1.84, .05, blue, -.56, 1.12, .37); PB(.06, 1.84, .05, blue, .56, 1.12, .37);
+    PB(1.16, .06, .05, blue, 0, 2.01, .37); PB(1.16, .06, .05, blue, 0, .23, .37);
+    PB(.035, .65, .04, '#d8dde2', -.45, 1.15, .42);
+    this.mergeStaticInto(pg);
+    const pBack = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.8), new THREE.MeshStandardMaterial({ map: tex, emissive: '#dff2ff', emissiveMap: tex, emissiveIntensity: .55, roughness: .6 }));
+    pBack.position.set(0, 1.12, -.325); pg.add(pBack);
+    const pGlass = new THREE.Mesh(new THREE.PlaneGeometry(1.06, 1.72), glass); pGlass.position.set(0, 1.12, .372); pGlass.renderOrder = 2; pg.add(pGlass);
+    const psg = signPlane('PEPSI', 1.12, .22, '#082f6e', '#ffffff'); psg.position.set(0, 2.25, .405); pg.add(psg);
+    this.colliders.push({ minX: 12.08, maxX: 13.42, minZ: 2.1, maxZ: 2.92 });
   }
 
   /** Manav kasaları: manav tezgâhının önünde, müşteriye doğru eğik ahşap kasalar; renkli meyve/sebze yığınları ve sarı fiyat etiketleri */
   private produceCrates() {
     // ön vitrin boyunca (x -8.8..-4.4, z≈8.95): sol kapı (x -12.4) ve sepetler (x 3.7..5.4) ile görev noktaları (-8.6, 8.4) açık kalır
-    const g = this.propGroup(-6.6, 8.95);
+    const g = this.propGroup(-6.6, 9.08);
     const B = (w: number, h: number, d: number, c: THREE.Material | string, x: number, y: number, z: number) => this.box(w, h, d, c, x, y, z, { parent: g });
     const wood = '#c08a4e', woodD = '#8d5e30';
     const kinds = ['#e8442f', '#d62828', '#f5a623', '#f7d51d', '#3f8f3a'];
@@ -924,7 +947,7 @@ export class World {
     }
     fruit.count = fi; fruit.castShadow = true; g.add(fruit);
     this.mergeStaticInto(g);
-    this.colliders.push({ minX: -8.9, maxX: -4.3, minZ: 8.42, maxZ: 9.45 });
+    this.colliders.push({ minX: -8.9, maxX: -4.3, minZ: 8.6, maxZ: 9.55 });
   }
 
 
@@ -1238,18 +1261,14 @@ export class World {
     // tavan LED panelleri (içeriden görünür)
     // tavan: beyaz paneller + floresan lamba armatürleri (tek doku, 2 çizim çağrısı)
     const ceilTex = canvasTex(512, 512, (g, w) => {
-      g.fillStyle = '#c9ced3'; g.fillRect(0, 0, w, w);
-      for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { g.fillStyle = (i + j) % 2 ? '#f4f5f6' : '#eef0f2'; g.fillRect(i * 128 + 4, j * 128 + 4, 120, 120); g.fillStyle = 'rgba(0,0,0,.035)'; for (let k = 0; k < 40; k++) g.fillRect(i * 128 + 8 + (k * 37) % 110, j * 128 + 8 + (k * 53) % 110, 2, 2); }
-    }, 12, 9);
-    const ceil = new THREE.Mesh(new THREE.PlaneGeometry(28, 20), new THREE.MeshBasicMaterial({ map: ceilTex, color: new THREE.Color(1.25, 1.25, 1.25) })); ceil.rotation.x = Math.PI / 2; ceil.position.set(0, H - .01, 0); this.scene.add(ceil);
-    const tubeTex = canvasTex(128, 64, (g, w, h) => {
-      g.fillStyle = '#b8bfc6'; g.fillRect(0, 0, w, h); g.fillStyle = '#e3e7ea'; g.fillRect(3, 3, w - 6, h - 6);
-      for (const y of [12, 36]) { g.fillStyle = '#ffffff'; g.beginPath(); g.roundRect(8, y, w - 16, 16, 8); g.fill(); }
-    });
-    const tubeM = new THREE.MeshBasicMaterial({ map: tubeTex, color: new THREE.Color(1.35, 1.37, 1.42), toneMapped: false });
-    const tubes: THREE.BufferGeometry[] = [];
-    for (const x of [-10, -5, 0, 5, 10]) for (const z of [-6.5, -2, 2.5, 7]) { const q = new THREE.PlaneGeometry(2.4, .5); q.rotateX(Math.PI / 2); q.translate(x, H - .05, z); tubes.push(q); const f = new THREE.BoxGeometry(2.5, .08, .6); f.translate(x, H - .04, z); tubes.push(f); }
-    const tg = mergeGeometries(tubes); if (tg) this.scene.add(new THREE.Mesh(tg, tubeM));
+      g.fillStyle = '#cfd5db'; g.fillRect(0, 0, w, w);
+      for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { g.fillStyle = '#f8f9fa'; g.fillRect(i * 128 + 3, j * 128 + 3, 122, 122); g.fillStyle = 'rgba(0,0,0,.028)'; for (let k = 0; k < 32; k++) g.fillRect(i * 128 + 8 + (k * 37) % 112, j * 128 + 8 + (k * 53) % 112, 2, 2); }
+    }, 14, 10);
+    const ceil = new THREE.Mesh(new THREE.PlaneGeometry(28, 20), new THREE.MeshBasicMaterial({ map: ceilTex, color: new THREE.Color(1.18, 1.18, 1.2) })); ceil.rotation.x = Math.PI / 2; ceil.position.set(0, H - .01, 0); this.scene.add(ceil);
+    const ledM = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.45, 1.47, 1.5), toneMapped: false });
+    const leds: THREE.BufferGeometry[] = [];
+    for (const x of [-10, -5, 0, 5, 10]) for (const z of [-6.5, -2, 2.5, 7]) { const q = new THREE.PlaneGeometry(1.35, .65); q.rotateX(Math.PI / 2); q.translate(x, H - .025, z); leds.push(q); }
+    const tg = mergeGeometries(leds); if (tg) this.scene.add(new THREE.Mesh(tg, ledM));
     this.interior();
     this.interiorWalls(H);
     // iç mekânı tek gruba topla
@@ -1285,8 +1304,23 @@ export class World {
     const e = .17; // duvar iç yüzünden içeri
     // arka duvar (z=-10), yükleme kepengi (x 10..13) hariç
     panel(24, H, -2, H / 2, -10 + e, 0); panel(1, H, 13.5, H / 2, -10 + e, 0); panel(3, H - 3.2, 11.5, 3.2 + (H - 3.2) / 2, -10 + e, 0);
-    // sol duvar (x=-14)
-    panel(20, H, -14 + e, H / 2, 0, Math.PI / 2);
+    // sol duvar (x=-14): arka şarküteri/kuruyemiş köşesi (z -10..-6.4) kırmızı fayans, kalanı krem
+    panel(3.6, H, -14 + e, H / 2, -8.2, Math.PI / 2, true);
+    panel(16.4, H, -14 + e, H / 2, 1.8, Math.PI / 2);
+    const winG = new THREE.Group();
+    const clM = new THREE.MeshBasicMaterial({ color: '#d8eefc' });
+    for (let x = -11; x <= 3; x += 3.5) {
+      this.box(2.6, .62, .06, '#e5e7eb', x, 3.62, -9.8, { parent: winG, cast: false });
+      const p = new THREE.Mesh(new THREE.PlaneGeometry(2.4, .48), clM); p.position.set(x, 3.62, -9.76); winG.add(p);
+    }
+    for (let z = -4.5; z <= 5.5; z += 3.3) {
+      this.box(.06, .62, 2.4, '#e5e7eb', -13.8, 3.62, z, { parent: winG, cast: false });
+      const p = new THREE.Mesh(new THREE.PlaneGeometry(2.2, .48), clM); p.position.set(-13.76, 3.62, z); p.rotation.y = Math.PI / 2; winG.add(p);
+    }
+    this.box(.08, .72, .72, '#e2e6ea', -13.8, 3.45, -8.2, { parent: winG, cast: false });
+    this.box(.1, .56, .56, '#3a4046', -13.78, 3.45, -8.2, { parent: winG, cast: false });
+    for (let k = -2; k <= 2; k++) this.box(.11, .03, .54, '#9aa2ab', -13.76, 3.45 + k * .1, -8.2, { parent: winG, cast: false });
+    this.mergeStaticInto(winG); this.scene.add(winG);
     // sağ duvar (x=14): arka bölüm düz krem, şarküteri dolabı (z 4.3..7.7) arkası kırmızı fayans
     panel(14.3, H, 14 - e, H / 2, -10 + 7.15, -Math.PI / 2);
     panel(3.4, H, 14 - e, H / 2, 6, -Math.PI / 2, true); panel(2.3, H, 14 - e, H / 2, 7.7 + 1.15, -Math.PI / 2);
@@ -1306,14 +1340,14 @@ export class World {
     const g = new THREE.Group();
     const parts: THREE.BufferGeometry[] = [];
     const add = (w: number, h: number, d: number, x: number, y: number, z: number, c: string) => { const b = new THREE.BoxGeometry(w, h, d); b.translate(x, y, z); const col = new THREE.Color(c); const n = b.attributes.position.count; const arr = new Float32Array(n * 3); for (let i = 0; i < n; i++) { arr[i * 3] = col.r; arr[i * 3 + 1] = col.g; arr[i * 3 + 2] = col.b; } b.setAttribute('color', new THREE.BufferAttribute(arr, 3)); parts.push(b); };
-    const R = '#c8202f', RD = '#a3161f', Y = '#ffcf1f';
-    add(.2, 1.95, 8, 0, .98, 0, R);            // orta sırt
-    add(1, .16, 8.04, 0, .08, 0, RD);          // alt baza
-    add(.98, 1.95, .06, 0, .98, -4, R); add(.98, 1.95, .06, 0, .98, 4, R); // uç paneller
-    add(.9, .06, 8, 0, 1.97, 0, R);            // üst kapak
+    const W = '#f4f5f6', RD = '#c8202f', Y = '#ffcf1f';
+    add(.2, 1.95, 8, 0, .98, 0, W);            // beyaz orta sırt
+    add(1, .18, 8.04, 0, .09, 0, RD);          // kırmızı alt baza
+    add(.98, 1.95, .06, 0, .98, -4, W); add(.98, 1.95, .06, 0, .98, 4, W); // beyaz uç paneller
+    add(.9, .06, 8, 0, 1.97, 0, W);            // beyaz üst kapak
     const tiers = [.22, .66, 1.1, 1.54];
     for (const y of tiers) {
-      add(.96, .04, 8, 0, y, 0, '#e8e2d8');
+      add(.96, .04, 8, 0, y, 0, '#f2f3f5');
       for (const sd of [-1, 1]) { add(.03, .08, 8, sd * .485, y + .01, 0, Y); }
     }
     const body = mergeGeometries(parts)!; const bm = new THREE.Mesh(body, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .55 })); bm.castShadow = true; bm.receiveShadow = true; g.add(bm);
@@ -1321,10 +1355,10 @@ export class World {
     const face = canvasTex(1024, 256, (gc, w, h) => {
       let sd = 7; const r = () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647; };
       const pal = ['#e63946', '#f4a261', '#2a9d8f', '#264653', '#e9c46a', '#8338ec', '#ff006e', '#3a86ff', '#fb8500', '#06d6a0', '#f8f9fa', '#6d4c41', '#43aa8b', '#f94144'];
-      gc.fillStyle = '#8e1620'; gc.fillRect(0, 0, w, h);
+      gc.fillStyle = '#eceef0'; gc.fillRect(0, 0, w, h);
       const rows = 4, rh = h / rows;
       for (let t = 0; t < rows; t++) {
-        const y0 = t * rh; gc.fillStyle = '#5e0d14'; gc.fillRect(0, y0, w, rh);
+        const y0 = t * rh; gc.fillStyle = '#e4e7ea'; gc.fillRect(0, y0, w, rh);
         let x = 4;
         while (x < w - 8) {
           const kind = r(), c = pal[(r() * pal.length) | 0];
@@ -1440,7 +1474,91 @@ export class World {
     this.checkoutDetails();
     this.drinkCooler();
     this.produceCrates();
+    this.photoInteriorProps();
   }
+  private photoInteriorProps() {
+    const g = this.propGroup(0, 0);
+    const B = (w: number, h: number, d: number, c: THREE.Material | string, x: number, y: number, z: number) => this.box(w, h, d, c, x, y, z, { parent: g, cast: false });
+    const clipCols = ['#e63946', '#ffcf1f', '#2a9d8f', '#f4a261', '#3a86ff'];
+    for (const cz of [4.2, -6.8]) {
+      B(.46, 4.2, .46, '#f6f7f8', -4.0, 2.1, cz);
+      B(.5, .14, .5, '#c8202f', -4.0, .07, cz);
+      for (let i = 0; i < 6; i++) {
+        B(.04, .18, .14, clipCols[i % clipCols.length], -3.74, 1.0 + i * .22, cz);
+        B(.14, .18, .04, clipCols[(i + 2) % clipCols.length], -4.0, 1.0 + i * .22, cz + .25);
+      }
+      this.colliders.push({ minX: -4.28, maxX: -3.72, minZ: cz - .28, maxZ: cz + .28 });
+    }
+    for (let i = 0; i < 4; i++) {
+      const y = .12 + i * .13;
+      B(.48, .18, .34, '#9aa2ab', 9.0, y, 2.85);
+      B(.44, .03, .04, '#c8202f', 9.0, y + .1, 2.68);
+      B(.44, .03, .04, '#c8202f', 9.0, y + .1, 3.02);
+    }
+    B(.9, .86, 2.5, '#f2ede4', -13.25, .43, -7.2);
+    B(.94, .12, 2.54, '#c8202f', -13.25, .06, -7.2);
+    const nutCols = ['#d4a03a', '#b56c2c', '#e6c278', '#8d4f25', '#c98834', '#d9b061'];
+    for (let i = 0; i < 6; i++) B(.58, .16, .34, nutCols[i], -13.2, .94, -8.2 + i * .4);
+    B(.08, .58, .08, '#9aa2ab', -12.82, 1.15, -8.42); B(.08, .58, .08, '#9aa2ab', -12.82, 1.15, -5.98);
+    B(.88, .06, 2.5, '#d7dde2', -13.25, 1.44, -7.2);
+    B(.52, 1.55, .75, '#c8202f', -13.35, .78, -5.45);
+    for (let r = 0; r < 4; r++) B(.56, .08, .7, '#ffcf1f', -13.32, .38 + r * .32, -5.45);
+    this.colliders.push({ minX: -13.8, maxX: -12.7, minZ: -8.5, maxZ: -5.0 });
+    B(.55, 2.0, .95, '#6b3f22', -13.35, 1.0, 3.3);
+    B(.58, .28, .98, '#4a2a15', -13.35, 1.98, 3.3);
+    this.colliders.push({ minX: -13.75, maxX: -12.95, minZ: 2.78, maxZ: 3.82 });
+    const crateC = ['#2f9e44', '#c8202f', '#e0b323'], prodC = ['#3fa34d', '#d62828', '#f7d51d'];
+    for (let i = 0; i < 3; i++) {
+      B(.62, .26, .52, crateC[i], -13.25, .13 + i * .28, 4.35);
+      B(.52, .12, .42, prodC[i], -13.25, .28 + i * .28, 4.35);
+    }
+    this.mergeStaticInto(g);
+
+    const clkTex = canvasTex(128, 128, (c) => {
+      c.fillStyle = '#adb5bd'; c.beginPath(); c.arc(64, 64, 62, 0, 7); c.fill();
+      c.fillStyle = '#ffffff'; c.beginPath(); c.arc(64, 64, 53, 0, 7); c.fill();
+      c.strokeStyle = '#1f2937'; c.lineWidth = 4;
+      for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6; c.beginPath(); c.moveTo(64 + Math.cos(a) * 42, 64 + Math.sin(a) * 42); c.lineTo(64 + Math.cos(a) * 49, 64 + Math.sin(a) * 49); c.stroke(); }
+      c.lineWidth = 5; c.beginPath(); c.moveTo(64, 64); c.lineTo(64 + 22, 64 - 18); c.stroke();
+      c.lineWidth = 3; c.beginPath(); c.moveTo(64, 64); c.lineTo(64 - 8, 64 - 36); c.stroke();
+      c.fillStyle = '#c8202f'; c.beginPath(); c.arc(64, 64, 4, 0, 7); c.fill();
+    });
+    const clk = new THREE.Mesh(new THREE.CircleGeometry(.24, 18), new THREE.MeshBasicMaterial({ map: clkTex }));
+    clk.position.set(-4.0, 3.15, 4.44); g.add(clk);
+
+    const kGlass = new THREE.Mesh(new THREE.PlaneGeometry(2.48, .62), new THREE.MeshPhysicalMaterial({ color: '#d6eefb', roughness: .06, transparent: true, opacity: .3, depthWrite: false }));
+    kGlass.position.set(-12.78, 1.15, -7.2); kGlass.rotation.y = Math.PI / 2; kGlass.renderOrder = 2; g.add(kGlass);
+    const nesS = signPlane('NESCAFÉ', .72, .22, '#c8202f', '#ffffff'); nesS.position.set(-13.06, 1.66, -5.45); nesS.rotation.y = Math.PI / 2; g.add(nesS);
+    const tadS = signPlane('Tadım', .9, .24, '#4a2a15', '#ffcf1f'); tadS.position.set(-13.04, 1.98, 3.3); tadS.rotation.y = Math.PI / 2; g.add(tadS);
+    const tadTex = canvasTex(128, 256, (c, w, h) => {
+      c.fillStyle = '#5a341c'; c.fillRect(0, 0, w, h);
+      const cols = ['#e63946', '#2a9d8f', '#f4a261', '#e9c46a', '#457b9d'];
+      for (let r = 0; r < 6; r++) for (let i = 0; i < 4; i++) {
+        c.fillStyle = cols[(r + i) % cols.length]; c.fillRect(8 + i * 29, 10 + r * 40, 24, 30);
+        c.fillStyle = '#fff'; c.fillRect(10 + i * 29, 18 + r * 40, 20, 8);
+      }
+    });
+    const tadF = new THREE.Mesh(new THREE.PlaneGeometry(.88, 1.55), new THREE.MeshStandardMaterial({ map: tadTex, roughness: .6 }));
+    tadF.position.set(-13.05, 1.0, 3.3); tadF.rotation.y = Math.PI / 2; g.add(tadF);
+
+    const o = new THREE.Object3D();
+    const w5M = new THREE.MeshStandardMaterial({ color: '#9ed6f5', transparent: true, opacity: .68, roughness: .12 });
+    const w5 = new THREE.InstancedMesh(new THREE.CylinderGeometry(.085, .085, .34, 8), w5M, 24);
+    const w5c = new THREE.InstancedMesh(new THREE.CylinderGeometry(.032, .032, .04, 8), mat('#1f6fd1'), 24);
+    let wi = 0;
+    for (let i = 0; i < 12; i++) {
+      const zz = -.5 + i * .24;
+      o.position.set(-13.5, .17, zz); o.updateMatrix(); w5.setMatrixAt(wi, o.matrix);
+      o.position.set(-13.5, .36, zz); o.updateMatrix(); w5c.setMatrixAt(wi, o.matrix); wi++;
+    }
+    for (let i = 0; i < 10; i++) {
+      const zz = -8.2 + i * .24;
+      o.position.set(-12.6, .17, zz); o.updateMatrix(); w5.setMatrixAt(wi, o.matrix);
+      o.position.set(-12.6, .36, zz); o.updateMatrix(); w5c.setMatrixAt(wi, o.matrix); wi++;
+    }
+    w5.count = wi; w5c.count = wi; g.add(w5, w5c);
+  }
+
 
   private exterior() {
     // yükleme rampası ve kamyon

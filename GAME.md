@@ -153,3 +153,10 @@ Apartman kapısı duvardan yaklaşık 2,86 m açıktaydı: v2'deki gibi `bb.max.
 - **Bodrum (`depoGroup`):** beton karo zemin, briket duvarlar, asma floresanlar, 2 çelik raf sırası (koliler), koli yığınları, ahşap paletlerde 19 L damacanalar (InstancedMesh) ve içecek kolileri, el arabası, `⬆️ MARKETE ÇIKIŞ` tabelası. Duvar, raf ve paletler için çarpışma var.
 - `depoGroup` yalnızca bodrumdayken görünür; merdiven girişi `interiorGroup` içinde, dışarıdayken gizli. Bodrumdayken kayıt güvenli market deposu noktasına (7,45, −6,6) yazılır. Depodaki koli yığını (7, −9) merdiven boşluğu için (11,2, −8,6) konumuna taşındı.
 - Yedek: `yedek-market-depo-oncesi` (6d13ddf).
+
+## Market içi gerçek fotoğraf uyumu (Foto 2, 3, 4 · 20.12)
+- **Tavan & kolonlar:** Beyaz asma akustik ızgara tavan + gömme dikdörtgen LED paneller, koridorda 2 beyaz kare kolon (kırmızı süpürgelik, yan atıştırmalık askıları, ön kolonda yuvarlak gümüş duvar saati) ve üst duvarlarda vasistas pencereler.
+- **Raflar & soğuk içecekler:** Beyaz gövdeli, kırmızı alt bazalı, sarı fiyat şeritli raflar; yeşil çift kapılı `Cappy` dolabı (üstünde 6'lı kola kolileri), yanında mavi `Pepsi` dolabı ve koridor yanında tel alışveriş sepetleri.
+- **Şarküteri / kuruyemiş & manav:** Arka-sol köşede kırmızı fayans duvar + üst kare aspiratör, kavisli cam kuruyemiş dolabı, kırmızı `NESCAFÉ` rafı, kahverengi `Tadım` standı, sol koridorda 5 L mavi kapaklı su şişeleri (InstancedMesh) ve plastik manav kasaları; ön manav kasası çarpışması (-8,6, 8,4) görev noktasına 18 cm açıklık bırakacak şekilde geri çekildi.
+- **Bodrum düzeltmesi:** `exitDepo()` çıkışında `depoGroup.visible = false` senkron olarak kapatılır.
+- Yedek: `yedek-market-ici-foto-oncesi` (cebeb21).
