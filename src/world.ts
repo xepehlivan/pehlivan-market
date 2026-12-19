@@ -29,6 +29,11 @@ export const APT_FLOOR_H = 3.6;
 export const APT_TOP_Y = APT_FLOOR_H * 4;
 export const APT_EXIT = { x: 1.7, z: 5.0 };
 export const ROOF_BBQ = { x: -6.4, z: -1.8 };
+export const DEPO_Y = -3.6;
+/** Bodrum merdiveni: alt uç zBot (y=DEPO_Y), üst uç zTop (y=0, üst sahanlık zTop..zTop+1.3) */
+export const DEPO_STAIR = { x0: 7.0, x1: 9.8, zBot: -7.9, zTop: -1.9 };
+/** Market içindeki alt kat depo merdiveni girişi (market deposu köşesi) ve dönüş noktası */
+export const DEPO_ENTRY = { x: 7.45, z: -8.6, backX: 7.45, backZ: -6.6 };
 export const BOUNDS = { minX: -540, maxX: 540, minZ: -540, maxZ: 540 };
 export const isInsideMarket = (x: number, z: number) => x > MARKET.minX && x < MARKET.maxX && z > MARKET.minZ && z < MARKET.maxZ;
 
@@ -112,7 +117,7 @@ export class World {
     s.fog = new THREE.FogExp2('#d8e5f2', 0.0024);
     s.background = new THREE.Color('#a9cbee');
     this.sky(); this.lights(); buildCity(this, () => this.rand()); streetFurniture(this); buildCityDetails(this); this.street();
-    this.market(); this.apartmentAndRoof(); this.exterior(); this.missionsOutside(); this.decor(); this.boundary();
+    this.market(); this.apartmentAndRoof(); this.basement(); this.exterior(); this.missionsOutside(); this.decor(); this.boundary();
     s.add(this.marketUpper);
     this.validate();
     this.loadMarketModel();
@@ -627,6 +632,150 @@ export class World {
   }
 
   /** Sağ arka giriş: sağ yan duvarda (x=14, z≈-6.5) kapı görseli + "ARKA GİRİŞ" tabelası, içeride de aynı kapı */
+
+
+  depoGroup = new THREE.Group();
+  /** Marketin altındaki bodrum depo + yürünebilir merdiven. Depo yerel koordinatları: market deposu (x 6..14, z -10..-3) köşesine oturur. */
+  private basement() {
+    const g = this.depoGroup; g.visible = false;
+    const B = (w: number, h: number, d: number, c: THREE.Material | string, x: number, y: number, z: number, parent: THREE.Object3D = g) => this.box(w, h, d, c, x, y, z, { parent, cast: false });
+    const DY = DEPO_Y, CH = 3.25, CT = 3.0; // zemin -3.6, bodrum tavanı -0.35; merdiven üstü tavanı +3.0
+    const floorTex = canvasTex(256, 256, (c, w) => {
+      c.fillStyle = '#8d9094'; c.fillRect(0, 0, w, w);
+      for (let i = 0; i < 900; i++) { c.fillStyle = i % 2 ? 'rgba(255,255,255,.06)' : 'rgba(0,0,0,.07)'; c.fillRect((i * 53) % w, (i * 97) % w, 3, 3); }
+      c.strokeStyle = '#6f7276'; c.lineWidth = 3; for (let i = 0; i <= 4; i++) { c.beginPath(); c.moveTo(i * 64, 0); c.lineTo(i * 64, w); c.stroke(); c.beginPath(); c.moveTo(0, i * 64); c.lineTo(w, i * 64); c.stroke(); }
+      c.fillStyle = '#e0b323'; c.fillRect(0, 0, w, 5); c.fillRect(0, w - 5, w, 5);
+    }, 5, 4);
+    const blockTex = canvasTex(256, 256, (c, w) => {
+      c.fillStyle = '#b9c3b4'; c.fillRect(0, 0, w, w);
+      c.fillStyle = '#8d978a'; for (let r = 0; r < 8; r++) { c.fillRect(0, r * 32, w, 3); for (let k = 0; k < 4; k++) c.fillRect(k * 64 + (r % 2) * 32, r * 32, 3, 32); }
+      c.fillStyle = 'rgba(255,255,255,.18)'; c.fillRect(0, 0, w, 40);
+    }, 6, 2);
+    const fl = new THREE.Mesh(new THREE.BoxGeometry(20, .2, 16), new THREE.MeshStandardMaterial({ map: floorTex, roughness: .85 }));
+    fl.position.set(0, DY - .1, 0); fl.receiveShadow = true; g.add(fl);
+    const wallM = new THREE.MeshStandardMaterial({ map: blockTex, roughness: .9 });
+    const wall = (w: number, h: number, d: number, x: number, y: number, z: number) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallM); m.position.set(x, y, z); m.receiveShadow = true; g.add(m); };
+    const WH = CT - DY;
+    wall(.3, WH, 16.3, -10.1, DY + WH / 2, 0); wall(.3, WH, 16.3, 10.1, DY + WH / 2, 0);
+    wall(20.5, WH, .3, 0, DY + WH / 2, -8.1); wall(20.5, WH, .3, 0, DY + WH / 2, 8.1);
+    B(13.6, .2, 16.5, '#c9ccc6', -3.3, DY + CH + .1, 0); // bodrum tavanı (x -10.1..3.5)
+    B(6.8, .2, 16.5, '#c9ccc6', 6.8, CT + .1, 0); // merdiven tarafı yüksek tavan
+    B(.2, CT - DY - CH, 16.3, '#cfd6cb', 3.5, (CT + DY + CH) / 2, 0); // tavan kotu geçiş duvarı
+    // asma floresan armatürler
+    const tubeM = new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#eaf6ff', emissiveIntensity: 1.4, toneMapped: false });
+    for (const x of [-6, -1.5, 3, 7.5]) for (const z of [-3.5, 3.5]) {
+      B(.06, .5, .06, '#555b61', x - .8, DY + CH - .25, z); B(.06, .5, .06, '#555b61', x + .8, DY + CH - .25, z);
+      B(2.2, .1, .34, '#d7dde2', x, DY + CH - .55, z);
+      const t = new THREE.Mesh(new THREE.BoxGeometry(2.0, .05, .2), tubeM); t.position.set(x, DY + CH - .62, z); g.add(t);
+    }
+    // çelik depo rafları (2 sıra, 4 kat)
+    const rackM = '#2f5fa8', beamM = '#e0701c', goods = ['#c79a5b', '#d9b27a', '#b8884e', '#cfe3f2', '#e8e2d2'];
+    for (const rx of [-6.5, -1.5]) {
+      for (const sx of [-.55, .55]) for (const sz of [-4.6, -1.6, 1.6, 4.6]) B(.09, 2.9, .09, rackM, rx + sx, DY + 1.45, sz);
+      for (let lv = 0; lv < 4; lv++) {
+        const y = DY + .25 + lv * .72;
+        for (const sx of [-.55, .55]) B(.07, .12, 9.4, beamM, rx + sx, y, 0);
+        B(1.15, .04, 9.3, '#9aa2a8', rx, y + .07, 0);
+        if (lv < 3) for (let k = 0; k < 6; k++) {
+          if ((k + lv + Math.round(rx)) % 4 === 3) continue;
+          const zz = -4.0 + k * 1.6;
+          B(.95, .55, 1.25, goods[(k + lv) % goods.length], rx, y + .37, zz);
+          B(.5, .14, .02, '#f6f1e4', rx, y + .37, zz + .63);
+        }
+      }
+    }
+    // arka duvar boyunca koli yığınları
+    for (const [x, z, n] of [[-9.2, -7.2, 3], [-8.0, -7.3, 2], [4.8, -7.3, 4], [6.0, -7.2, 2], [-3.5, -7.3, 2]] as const)
+      for (let i = 0; i < n; i++) { B(1.05, .62, 1.0, i % 2 ? '#d9b27a' : '#c79a5b', x, DY + .31 + i * .62, z); }
+    // ahşap paletler + 19 L damacana paleti + shrink kolili içecek paketleri
+    const pallet = (x: number, z: number) => { B(1.3, .06, 1.15, '#c49a62', x, DY + .12, z); B(1.3, .06, 1.15, '#c49a62', x, DY + .02, z); for (const dx of [-.5, 0, .5]) B(.14, .08, 1.15, '#a67c48', x + dx, DY + .07, z); };
+    pallet(-8.6, 1.2); pallet(-8.6, 2.7); pallet(1.5, -6.9); pallet(3.0, -6.9);
+    const jugM = new THREE.MeshStandardMaterial({ color: '#7cc4ee', transparent: true, opacity: .66, roughness: .12 });
+    const jugGeo = new THREE.CylinderGeometry(.17, .165, .5, 10), o = new THREE.Object3D();
+    const jugs = new THREE.InstancedMesh(jugGeo, jugM, 8), caps = new THREE.InstancedMesh(new THREE.CylinderGeometry(.06, .06, .05, 8), mat('#1f6fd1'), 8);
+    let ji = 0;
+    for (const pz of [1.2, 2.7]) for (const dx of [-.3, .3]) for (const dz of [-.27, .27]) {
+      o.position.set(-8.6 + dx, DY + .15 + .25, pz + dz); o.updateMatrix(); jugs.setMatrixAt(ji, o.matrix);
+      o.position.y = DY + .15 + .52; o.updateMatrix(); caps.setMatrixAt(ji, o.matrix); ji++;
+    }
+    g.add(jugs, caps);
+    const packM = ['#d62828', '#1f6fd1', '#e8f1f8'];
+    for (const [px, pz] of [[1.5, -6.9], [3.0, -6.9]] as const) for (let i = 0; i < 3; i++) {
+      B(1.2, .34, 1.05, packM[i], px, DY + .32 + i * .35, pz);
+      B(1.22, .05, 1.07, '#ffffff', px, DY + .32 + i * .35, pz);
+    }
+    // shrink film parlaklığı için üst kapak
+    // el arabası
+    const hx = 4.6, hz = 4.6;
+    B(.5, .04, .7, '#c0392b', hx, DY + .12, hz);
+    B(.5, .8, .04, '#c0392b', hx, DY + .5, hz - .35);
+    for (const sx of [-.2, .2]) { const wh = new THREE.Mesh(new THREE.CylinderGeometry(.12, .12, .06, 10), mat('#1f2327')); wh.rotation.z = Math.PI / 2; wh.position.set(hx + sx, DY + .12, hz - .3); g.add(wh); B(.04, .04, .5, '#c0392b', hx + sx, DY + .04, hz + .1); }
+    for (const sx of [-.22, .22]) B(.04, .04, .3, '#2c3238', hx + sx, DY + .92, hz - .48);
+    // --- Merdiven: sağ arka köşe, x 7.0..9.8, z -7.9 (alt, DY) -> z -1.9 (üst sahanlık, y=0) ---
+    const S = DEPO_STAIR, n = 16, run = (S.zTop - S.zBot) / n, rise = -DY / n;
+    for (let i = 0; i < n; i++) {
+      const top = DY + (i + 1) * rise;
+      B(S.x1 - S.x0, top - DY + .02, run + .02, i % 2 ? '#b9b3a6' : '#c6c0b3', (S.x0 + S.x1) / 2, DY + (top - DY) / 2, S.zBot + (i + .5) * run);
+      B(S.x1 - S.x0, .04, .06, '#e0b323', (S.x0 + S.x1) / 2, top + .02, S.zBot + i * run + .03);
+    }
+    B(S.x1 - S.x0 + .1, .2, 1.3, '#c6c0b3', (S.x0 + S.x1) / 2, -.1, S.zTop + .65); // üst sahanlık (market döşemesiyle aynı kot)
+    // merdiven yan duvarları: sol yan (-x) ve sağ yan (+x, dış duvar) + arka
+    B(.16, CT - DY, 7.4, '#cfd6cb', S.x0 - .08, DY + (CT - DY) / 2, -4.2);
+    // korkuluk
+    for (let i = 0; i <= 4; i++) { const zz = S.zBot + i * 1.5, yy = DY + (zz - S.zBot) / (S.zTop - S.zBot) * -DY; B(.05, 1.0, .05, '#3a4046', S.x0 + .12, yy + .5, zz); }
+    const rail = B(.06, .06, 6.5, '#3a4046', S.x0 + .12, 0, (S.zBot + S.zTop) / 2); rail.rotation.x = -Math.atan2(-DY, S.zTop - S.zBot);
+    this.mergeStaticInto(g);
+    const up = signPlane('⬆️ MARKETE ÇIKIŞ', 1.9, .4, '#1f7a3a', '#ffffff'); up.position.set((S.x0 + S.x1) / 2, 2.5, S.zTop + 1.28); up.rotation.y = Math.PI; g.add(up);
+    const ds = signPlane('📦 ALT KAT DEPO', 2.2, .46, '#3a3f44', '#ffcf1f'); ds.position.set(-4, DY + 2.6, -7.93); g.add(ds);
+    this.scene.add(g);
+
+    // --- Market içindeki merdiven girişi: market deposunun sol arka köşesi (x 6..9, z -10..-7.4 civarı) ---
+    const e = new THREE.Group();
+    const E = (w: number, h: number, d: number, c: THREE.Material | string, x: number, y: number, z: number) => this.box(w, h, d, c, x, y, z, { parent: e, cast: false });
+    // açıklık: koyu merdiven boşluğu + inen ilk basamaklar (görsel)
+    E(2.6, .02, 2.4, '#15181b', 7.45, .035, -8.75);
+    for (let i = 0; i < 5; i++) E(2.3, .05, .36, '#8d877b', 7.45, .03 - i * .0, -9.65 + i * .38);
+    for (let i = 0; i < 5; i++) E(2.3, .02, .34, '#3a3d40', 7.45, .045, -9.65 + i * .38);
+    // kapı kasası ve yan korkuluklar
+    for (const sx of [-1, 1]) E(.14, 2.7, .16, '#3a3f44', 7.45 + sx * 1.38, 1.35, -7.55);
+    E(2.9, .16, .16, '#3a3f44', 7.45, 2.7, -7.55);
+    for (const sx of [-1, 1]) { E(.06, .06, 2.3, '#e0b323', 7.45 + sx * 1.32, 1.0, -8.75); for (const zz of [-9.8, -8.7, -7.7]) E(.05, 1.0, .05, '#3a4046', 7.45 + sx * 1.32, .5, zz); }
+    this.mergeStaticInto(e);
+    const sg = signPlane('⬇️ ALT KAT DEPO', 2.3, .46, '#1f7a3a', '#ffffff'); sg.position.set(7.45, 3.05, -7.45); e.add(sg);
+    const sg2 = signPlane('DEPO MERDİVENİ', 1.9, .32, '#3a3f44', '#ffcf1f'); sg2.position.set(7.45, 2.5, -7.45); e.add(sg2);
+    this.interiorGroup.add(e); // dışarıdayken market içiyle birlikte gizlenir
+    this.depoEntryParts = e;
+  }
+  depoEntryParts: THREE.Object3D | null = null;
+  /** Bodrum depo yürüyüşü: sınırlar, raflar/paletler ve merdiven yüksekliği */
+  depoCollide(p: { x: number; y: number; z: number }, r = 0.35) {
+    const S = DEPO_STAIR;
+    const onStair = p.x > S.x0 - .05 && p.x < S.x1 + .05 && p.z > S.zBot - .3;
+    p.x = Math.max(-9.95 + r, Math.min(9.95 - r, p.x));
+    p.z = Math.max(-7.95 + r, Math.min(7.95 - r, p.z));
+    if (onStair) {
+      const t = Math.max(0, Math.min(1, (p.z - S.zBot) / (S.zTop - S.zBot)));
+      p.y = DEPO_Y + t * -DEPO_Y;
+      if (p.z > S.zTop) p.z = Math.min(p.z, S.zTop + 1.1 - r);
+    } else p.y = DEPO_Y;
+    const boxes: AABB[] = [
+      { minX: S.x0 - .2, maxX: S.x0 + .02, minZ: -8, maxZ: S.zTop + 1.3 }, // merdiven sol yan duvarı
+      { minX: -7.3, maxX: -5.7, minZ: -4.8, maxZ: 4.8 }, { minX: -2.3, maxX: -.7, minZ: -4.8, maxZ: 4.8 }, // raflar
+      { minX: -9.4, maxX: -7.8, minZ: .5, maxZ: 3.4 }, // damacana paletleri
+      { minX: .8, maxX: 3.7, minZ: -7.6, maxZ: -6.2 }, // içecek paletleri
+      { minX: -9.9, maxX: -7.3, minZ: -7.95, maxZ: -6.6 }, { minX: 4.2, maxX: 6.7, minZ: -7.95, maxZ: -6.6 }, { minX: -4.1, maxX: -2.9, minZ: -7.95, maxZ: -6.7 },
+      { minX: 4.2, maxX: 5.0, minZ: 4.1, maxZ: 5.1 }, // el arabası
+    ];
+    if (!onStair && p.z < S.zBot + .2 && p.x > S.x0 - .2) { /* merdiven altından yana geçiş serbest */ }
+    for (let it = 0; it < 2; it++) for (const c of boxes) {
+      const nx = Math.max(c.minX, Math.min(p.x, c.maxX)), nz = Math.max(c.minZ, Math.min(p.z, c.maxZ));
+      const dx = p.x - nx, dz = p.z - nz, d2 = dx * dx + dz * dz;
+      if (d2 >= r * r) continue;
+      if (d2 > 1e-8) { const d = Math.sqrt(d2), k = (r - d) / d; p.x += dx * k; p.z += dz * k; }
+      else { const l = p.x - c.minX, rr = c.maxX - p.x, b = p.z - c.minZ, t = c.maxZ - p.z, m = Math.min(l, rr, b, t);
+        if (m === l) p.x = c.minX - r; else if (m === rr) p.x = c.maxX + r; else if (m === b) p.z = c.minZ - r; else p.z = c.maxZ + r; }
+    }
+  }
 
   /** dokusuz, opak, gece değişmeyen parçaları tek vertex-color mesh'te birleştirir (iç mekân çizim çağrısını düşük tutar) */
   private mergeStaticInto(g: THREE.Group) {
@@ -1281,12 +1430,13 @@ export class World {
     this.box(.6, .02, .4, '#ffffff', 12.3, .76, -.1); this.box(.5, .35, .04, mat('#1d2a33', { emissive: '#2b6cb0', emissiveIntensity: .5 }), 12.6, .95, .3);
     this.box(.5, 1.6, .6, '#7d8790', 13.6, .8, -2.4, { solid: true });
     // depo koli yığınları ve palet
-    for (const [x, z, n] of [[7, -9, 3], [13.2, -5, 2], [13.2, -7.8, 3]] as const) for (let i = 0; i < n; i++) this.box(1.1, .6, 1.1, '#c79a5b', x, .3 + i * .6, z, { solid: i === 0 });
+    for (const [x, z, n] of [[11.2, -8.6, 3], [13.2, -5, 2], [13.2, -7.8, 3]] as const) for (let i = 0; i < n; i++) this.box(1.1, .6, 1.1, '#c79a5b', x, .3 + i * .6, z, { solid: i === 0 });
     this.box(1.2, .15, 1, '#b07a3c', 9.6, .08, -8.6);
     // müşteri sepetleri
     for (let i = 0; i < 3; i++) this.box(.5, .3, .35, '#c8202f', 4 + i * .55, .15, 8.9);
     this.colliders.push({ minX: 3.7, maxX: 5.4, minZ: 8.7, maxZ: 9.1 }); // müşteri sepetleri
     this.colliders.push({ minX: 9.0, maxX: 10.2, minZ: -9.1, maxZ: -8.1 }); // depo paleti
+    this.colliders.push({ minX: 6.05, maxX: 8.85, minZ: -9.95, maxZ: -7.5 }); // alt kat depo merdiven boşluğu (geçiş [E] ile)
     this.checkoutDetails();
     this.drinkCooler();
     this.produceCrates();

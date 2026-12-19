@@ -145,3 +145,11 @@ Apartman kapısı duvardan yaklaşık 2,86 m açıktaydı: v2'deki gibi `bb.max.
   - **4. kat (Çatı Katı, `y=14,4`):** Sağ yarı tek çatı dairesi (`Daire 7 · Çatı Katı`, kiremit çatılı), sol yarı açık hava mangal terası (`🔥 MANGAL`, masa, tabureler, semaver, şemsiye, pergola ışıkları; `E` yak → pişir → ye +40 XP).
 - **Performans:** `aptGroup` yalnız apartmandayken (`zone === 'apt'`) görünür; dışarıda 0 ekstra çizim çağrısı. Kat başına dokusuz statik parçalar tek vertex-color mesh'te birleştirildi.
 - Yedek: `yedek-apartman-4kat-oncesi` (dafd4e5).
+
+## Marketin altında bodrum depo (19.12)
+- Mevcut `Depo kapısı` arka duvardaki yükleme rampası kapısıdır (dışarı açılır); bodrum için ayrı bir giriş eklendi.
+- **Giriş:** market deposunun sol arka köşesinde (x≈7,45, z≈-8,6) korkuluklu merdiven boşluğu + `⬇️ ALT KAT DEPO` / `DEPO MERDİVENİ` tabelaları. Önünde `[E]` / dokunmatik düğme ile `zone = 'depo'` olur; oyuncu bodrum merdiveninin üst sahanlığında (y=0) başlar.
+- **Yürünebilir merdiven:** x 7,0..9,8 boyunca z −1,9 (üst, y=0) → z −7,9 (alt, y=−3,6); `P.y` eğime göre yumuşak değişir. Üst sahanlıkta `[E] ⬆️ Markete çık` market deposuna geri döndürür.
+- **Bodrum (`depoGroup`):** beton karo zemin, briket duvarlar, asma floresanlar, 2 çelik raf sırası (koliler), koli yığınları, ahşap paletlerde 19 L damacanalar (InstancedMesh) ve içecek kolileri, el arabası, `⬆️ MARKETE ÇIKIŞ` tabelası. Duvar, raf ve paletler için çarpışma var.
+- `depoGroup` yalnızca bodrumdayken görünür; merdiven girişi `interiorGroup` içinde, dışarıdayken gizli. Bodrumdayken kayıt güvenli market deposu noktasına (7,45, −6,6) yazılır. Depodaki koli yığını (7, −9) merdiven boşluğu için (11,2, −8,6) konumuna taşındı.
+- Yedek: `yedek-market-depo-oncesi` (6d13ddf).
