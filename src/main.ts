@@ -13,6 +13,7 @@ import { Vehicle, VEH_NAMES, updateVehicleBeams, type VehKind } from './vehicles
 import { missionFor, BADGES, type Mission, type Obj } from './missions';
 import { route, streetName, trafficRoads } from './route';
 import { Life } from './life';
+import { batchStatic } from './batch';
 import { Locals } from './locals';
 import { STATION_STOP } from './places';
 import { CatQuest, VET } from './cat';
@@ -597,6 +598,7 @@ function updateTraffic(dt: number) {
     a.v.x = x + fz * a.off * -1; a.v.z = z + fx * a.off; let dh = Math.atan2(fx, fz) - a.v.h; dh = Math.atan2(Math.sin(dh), Math.cos(dh)); a.v.h += dh * Math.min(1, dt * 5); a.v.sync();
   }
 }
+batchStatic(world);
 const life = new Life(world, scene, vehicles, news, k => audio.play(k as 'horn'), isTouch);
 const catQ = new CatQuest({
   life, scene, P, heroYaw: () => hero.group.rotation.y, driving: () => driving, zone: () => zone, me: () => me, money, setMoney: v => { if (me) { me.taskCounts.money = v; renderHud(); } },

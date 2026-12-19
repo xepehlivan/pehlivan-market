@@ -95,3 +95,10 @@ Meshy ücretsiz plan modelleri CC BY 4.0 lisanslıdır. Oyunda görünür bir ye
 - Sokak lambası haleleri ve zemin/dükkân ışık dokusu (`NIGHT.glow`) akşam biraz daha erken ve daha sıcak yanar. Bloom yalnız masaüstünde.
 - Hata ayıklama: `window.__pm.setClock(0..1)` gün saatini sabitler (`null` ile gerçek döngüye döner).
 - Yedek: `yedek-isik-far-oncesi` (6788e2c).
+
+## Sokak gerçekçiliği 4. adım: mobil çizim çağrısı optimizasyonu (19.12)
+- Profil (mobil 844×390, market önü): ~580 çizim çağrısının büyük kısmı tek tek çizilen küçük statik nesnelerdi: 146 ağaç parçası (gövde + taç), ~165 dokusuz kutu/direk/kasa, 16 bulutun ~64 parçası, trafik ışıkları. Kalabalık zaten InstancedMesh (varyant başına 6 çizim).
+- `src/batch.ts` (`batchStatic`, sahne kurulduktan sonra bir kez çalışır): dünya ağaçları 120 m'lik hücrelerde InstancedMesh olur (taç rengi instanceColor ile aynı kalır); doğrudan sahneye eklenmiş dokusuz, opak, statik küçük nesneler malzeme özellikleri + gölge bayrağı aynı olanlarla 150 m'lik hücrelerde tek geometride birleşir (renk vertex color'a taşınır); her bulutun parçaları tek mesh olur.
+- Dokunulmayanlar: kapı panelleri, `facadeHide`, `marketUpper`, gece malzemeleri (`NIGHT`), şeffaflar, çarpışma kutuları. Kamera ışını için `blockers` listesindeki birleşen nesneler sahnede görünmez olarak kalır (ışın testi görünmezliği dikkate almaz), çizilmez.
+- Ölçüm (yerel, market önü): mobil çizim çağrısı 580 → 437, üçgen 649.155 → 649.370; masaüstü 574 → 438, üçgen 691.228 → 689.113. 0 hata.
+- Yedek: `yedek-perf-chunk-oncesi` (fd690ba).
