@@ -50,7 +50,7 @@ export function sidewalkSpot(x: number, z: number, side = 1, extra = 0) {
   return { x: px - fz * o, z: pz + fx * o, fx, fz, rx: -fz, rz: fx, ri: n.ri, seg: n.seg, t: n.t, w: r.w, road: r };
 }
 
-const MAXP = 170;
+const MAXP = 55;
 const _tt = new THREE.Matrix4(), _ax = new THREE.Vector3();
 const HIDE = new Set(['body', 'head', 'legL', 'legR', 'armL', 'armR', 'hat', 'handL', 'handR', 'shoeL', 'shoeR']);
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), _m = new THREE.Matrix4(), _l = new THREE.Matrix4(), _t = new THREE.Matrix4(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _e = new THREE.Euler(0, 0, 0, 'YXZ'), _zero = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -80,7 +80,7 @@ export class Life {
   private benches: { x: number; z: number; yaw: number }[] = []; private stops: { x: number; z: number; ri: number }[] = []; private vpool = new Map<string, Vehicle[]>();
   private sweepers = 0; private px = 0; private pz = 0; private tm = 0;
   constructor(private world: World, private scene: THREE.Scene, private vehicles: Vehicle[], private news: (s: string) => void, private sfx: (k: string) => void, mobile: boolean) {
-    this.target = mobile ? 80 : 120;
+    this.target = mobile ? 22 : 28;
     const g = (geo: THREE.BufferGeometry, y = 0) => { geo.translate(0, y, 0); return geo; };
     const P = this.parts, N = MAXP;
     P.body = im(new THREE.CapsuleGeometry(.26, .5, 2, 8), N); P.head = im(new THREE.SphereGeometry(.21, 8, 6), N); P.legL = im(g(new THREE.CapsuleGeometry(.085, .42, 2, 6), -.3), N); P.legR = im(g(new THREE.CapsuleGeometry(.085, .42, 2, 6), -.3), N);
