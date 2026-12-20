@@ -766,7 +766,37 @@ function radioNext() { if (!driving) { toast('📻 Radyo araçta çalışır', 1
 addEventListener('keydown', e => { if (!me || e.repeat) return; const t = e.target as HTMLElement; if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return; const k = e.key.toLowerCase(); if (k === 'h') horn(); else if (k === 'r' && driving) radioNext(); });
 $('dH').addEventListener('pointerdown', e => { e.preventDefault(); horn(); });
 $('dRadio').addEventListener('pointerdown', e => { e.preventDefault(); radioNext(); });
-const sim = new SupermarketSim({ scene, world, audio, heroGroup: hero.group, P, getZone: () => zone, toast, confetti });
+const sim = new SupermarketSim({
+  scene, world, audio, heroGroup: hero.group, P,
+  getZone: () => zone,
+  toast, confetti,
+  onEarn: total => {
+    if (!me) return;
+    me.taskCounts.marketEarned = Math.round(total);
+    players.set(me.id, me);
+    persist(true);
+    net.updateMeta(metaOf());
+  },
+  getLeaderboard: () => {
+    const byId = new Map<string, { id: string; name: string; earned: number; online: boolean; isMe: boolean }>();
+    const onlineMap = new Map(online.map(o => [o.id, o]));
+    for (const p of players.values()) {
+      const e = Math.max(0, p.taskCounts?.marketEarned ?? 0);
+      byId.set(p.id, { id: p.id, name: p.name, earned: e, online: onlineMap.has(p.id), isMe: !!me && p.id === me.id });
+    }
+    for (const o of online) {
+      const prev = byId.get(o.id);
+      const oe = Math.max(prev?.earned ?? 0, o.marketEarned ?? 0);
+      byId.set(o.id, { id: o.id, name: o.name, earned: oe, online: true, isMe: !!me && o.id === me.id });
+    }
+    if (me) {
+      const prev = byId.get(me.id);
+      const meE = Math.max(prev?.earned ?? 0, sim.state.totalEarned ?? 0);
+      byId.set(me.id, { id: me.id, name: me.name, earned: meE, online: true, isMe: true });
+    }
+    return [...byId.values()].filter(x => x.earned > 0 || x.isMe).sort((a, b) => b.earned - a.earned);
+  },
+});
 const charCreator = new CharCreator({
   getPlayerKey: () => {
     if (me) return me.id;
@@ -804,7 +834,7 @@ function interact() {
   const hp = nearHelp(); if (hp && !helpJob) { helpJob = { id: hp.id, t: 0 }; audio.play('click'); }
 }
 function emote(e: string) { if (!me) return; hero.showEmote(e); net.sendEmote(me.id, e); audio.play('emote'); }
-function metaOf(): PresenceMeta { const r = rankOf(me!.points); return { id: me!.id, name: me!.name, rank: r.rank.name, color: me!.color, points: me!.points, at: Date.now(), char: charCreator.current }; }
+function metaOf(): PresenceMeta { const r = rankOf(me!.points); return { id: me!.id, name: me!.name, rank: r.rank.name, color: me!.color, points: me!.points, at: Date.now(), char: charCreator.current, marketEarned: Math.round(sim.state.totalEarned ?? 0) }; }
 
 // ---------- UI ----------
 function toast(m: string, ms = 2600, big = false) {
@@ -949,7 +979,7 @@ $('loginForm').addEventListener('submit', async e => {
   $('login').classList.add('hide'); $('hud').classList.remove('hide');
   ambience.setActive(true); ambience.start();
   await net.join(metaOf()); persist(true);
-  me.active = []; renderAll(); nextCallAt = 0; sim.setHudVisible(true);
+  me.active = []; sim.setPlayer(me.id, me.taskCounts?.marketEarned ?? 0); renderAll(); nextCallAt = 0; sim.setHudVisible(true);
   toast('Hoş geldin ' + name + '! Pehlivan Market seni bekliyor 🛒', 3200, true);
 });
 async function logout() { if (!me) return; ambience.setActive(false); // çıkışta ambiyans susar

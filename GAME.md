@@ -188,3 +188,7 @@ Apartman kapısı duvardan yaklaşık 2,86 m açıktaydı: v2'deki gibi `bb.max.
 6. **Market kapatılınca müşteriler çıkar:** Mağaza KAPALI yapıldığında (veya 21:00'da) içerideki tüm müşteriler anında çıkışa yönlendirilir, eski sabit iç NPC'ler kaldırıldı.
 7. **Cinsiyet–isim uyumu:** Tüm yerel NPC'ler, customers.ts ve sim.ts müşterileri kesin olarak erkek/kadın Türkçe isim ve uyumlu Kenney varyantıyla eşleştirildi.
 8. **Sokak kalabalığı azaltıldı:** life.ts yaya hedefi 100 → 26'ya düşürüldü.
+
+## Market Kazanç Lider Tablosu & Satış Kampanyaları (MO-28)
+- **🏆 Lider Tablosu:** Her oyuncunun toplam market satış kazancı (totalEarned, ₺) oyuncu bazlı localStorage ve Supabase players.task_counts.marketEarned + PresenceMeta.marketEarned ile senkronize edilir. Üst HUD'daki "🏆 Lider" düğmesi tüm oyuncuları en yüksek ₺ kazanca göre sıralar (🥇/🥈/🥉 madalyaları, çevrimiçi göstergesi, #1 Lider başlığı).
+- **📣 Satış Kampanyaları (PehlivanOS → Kampanya sekmesi):** 4 kampanya (Hafta Sonu Fırsatı %15, İçecek & Atıştırmalık Şöleni %20, Taze Manav & Ekmek Günleri %15, Büyük Pehlivan İndirimi %25). Aktif kampanya müşteri akınını (1.8×–2.5×), eşzamanlı müşteri kapasitesini (6–8) ve sepet büyüklüğünü artırır; kasada indirimli fiyat ve "🔥 -%X" etiketi gösterilir; market raflarının üstünde 3B kırmızı "🔥 KAMPANYA!" tabelaları görünür ve üst HUD'da geri sayım hapı yanar.

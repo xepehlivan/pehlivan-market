@@ -31,6 +31,29 @@ export const PC_POS = { x: 10.6, z: 4.5 };
 export const SIGN_POS = { x: -10.8, z: 9.2 };
 export const REGISTER_POS = { x: 8.0, z: 4.4 };
 
+export interface SimCampaign {
+  id: string;
+  name: string;
+  icon: string;
+  desc: string;
+  products: 'all' | string[];
+  discountPct: number;
+  durationSec: number;
+  cost: number;
+  spawnMult: number;
+  extraItems: number;
+  maxCust: number;
+}
+
+export const SIM_CAMPAIGNS: SimCampaign[] = [
+  { id: 'haftasonu', name: 'Hafta Sonu Fırsatı', icon: '🔥', desc: 'Tüm ürünlerde %15 indirim · Müşteri hızı 1.8×', products: 'all', discountPct: 15, durationSec: 180, cost: 40, spawnMult: 1.8, extraItems: 1, maxCust: 6 },
+  { id: 'icecek', name: 'İçecek & Atıştırmalık Şöleni', icon: '🥤', desc: 'İçecek & Bisküvi %20 indirim · Müşteri hızı 2.0×', products: ['icecek', 'biskuvi'], discountPct: 20, durationSec: 180, cost: 50, spawnMult: 2.0, extraItems: 2, maxCust: 6 },
+  { id: 'manav', name: 'Taze Manav & Ekmek Günleri', icon: '🍅', desc: 'Manav & Ekmek %15 indirim · Müşteri hızı 1.8×', products: ['manav', 'ekmek'], discountPct: 15, durationSec: 180, cost: 35, spawnMult: 1.8, extraItems: 1, maxCust: 6 },
+  { id: 'buyuk', name: 'Büyük Pehlivan İndirimi', icon: '🎉', desc: 'Tüm mağazada %25 indirim · Müşteri akını 2.5×!', products: 'all', discountPct: 25, durationSec: 150, cost: 80, spawnMult: 2.5, extraItems: 2, maxCust: 8 },
+];
+
+export interface LeaderEntry { id: string; name: string; earned: number; online: boolean; isMe: boolean; }
+
 interface SimSave {
   balance: number;
   level: number;
@@ -41,6 +64,7 @@ interface SimSave {
   stock: Record<string, number>;
   prices: Record<string, number>;
   stats: { sales: number; spent: number; customers: number };
+  totalEarned: number;
 }
 
 interface DeliveryBox {
@@ -58,6 +82,7 @@ interface BasketItem {
   icon: string;
   price: number;
   scanned: boolean;
+  discountPct?: number;
 }
 
 const MALE_NAMES = ['Ahmet','Mehmet','Ali','Mustafa','Emre','Kerem','Burak','Yusuf','Hasan','Hüseyin','Can','Mert','Ömer','Kaan','Eren','Tarık','Serkan','Volkan'];
@@ -99,6 +124,8 @@ export interface SimDeps {
   getZone: () => string;
   toast: (msg: string, ms?: number, big?: boolean) => void;
   confetti: (n?: number) => void;
+  onEarn?: (totalEarned: number) => void;
+  getLeaderboard?: () => LeaderEntry[];
 }
 
 export class SupermarketSim {
@@ -117,12 +144,17 @@ export class SupermarketSim {
   private nextCustId = 1;
   private spawnT = 1.5;
   private clockAcc = 0;
+  private playerKey = '';
+  activeCampaign: { def: SimCampaign; endsAt: number } | null = null;
+  campaignSignsGroup = new THREE.Group();
+  private campHudTick = 0;
 
   pcOpen = false;
   priceProductId: string | null = null;
   checkoutCust: SimCustomer | null = null;
   dayModalOpen = false;
-  private pcTab: 'order' | 'manage' = 'order';
+  leaderOpen = false;
+  private pcTab: 'order' | 'campaign' | 'manage' = 'order';
   private cardInput = '';
   private cashChangeGiven = 0;
 
@@ -132,6 +164,7 @@ export class SupermarketSim {
   private priceEl!: HTMLElement;
   private cashierEl!: HTMLElement;
   private dayEl!: HTMLElement;
+  private leaderEl!: HTMLElement;
 
   constructor(deps: SimDeps) {
     this.deps = deps;
@@ -151,7 +184,7 @@ export class SupermarketSim {
   }
 
   get modalOpen() {
-    return this.pcOpen || !!this.priceProductId || !!this.checkoutCust || this.dayModalOpen;
+    return this.pcOpen || !!this.priceProductId || !!this.checkoutCust || this.dayModalOpen || this.leaderOpen;
   }
 
   private defaultState(): SimSave {
@@ -171,6 +204,7 @@ export class SupermarketSim {
       stock,
       prices,
       stats: { sales: 0, spent: 0, customers: 0 },
+      totalEarned: 0,
     };
   }
 
@@ -191,7 +225,36 @@ export class SupermarketSim {
   }
 
   saveState() {
-    try { localStorage.setItem(SAVE_KEY, JSON.stringify(this.state)); } catch { /* ignore */ }
+    try {
+      const k = this.playerKey ? SAVE_KEY + '_' + this.playerKey : SAVE_KEY;
+      localStorage.setItem(k, JSON.stringify(this.state));
+      localStorage.setItem(SAVE_KEY, JSON.stringify(this.state));
+    } catch { /* ignore */ }
+  }
+
+  setPlayer(playerKey: string, syncedEarned = 0) {
+    this.playerKey = playerKey;
+    const def = this.defaultState();
+    try {
+      const raw = localStorage.getItem(SAVE_KEY + '_' + playerKey) ?? localStorage.getItem(SAVE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<SimSave>;
+        this.state = {
+          ...def,
+          ...parsed,
+          stock: { ...def.stock, ...(parsed.stock ?? {}) },
+          prices: { ...def.prices, ...(parsed.prices ?? {}) },
+          stats: { ...def.stats, ...(parsed.stats ?? {}) },
+          totalEarned: Math.max(parsed.totalEarned ?? 0, syncedEarned),
+        };
+      } else {
+        this.state = { ...def, totalEarned: Math.max(0, syncedEarned) };
+      }
+    } catch {
+      this.state = { ...def, totalEarned: Math.max(0, syncedEarned) };
+    }
+    this.refreshOpenSign();
+    this.renderHud();
   }
 
   private xpNeed() { return 100 + (this.state.level - 1) * 60; }
@@ -281,6 +344,22 @@ export class SupermarketSim {
       ig.add(m);
       this.ringMeshes.set(p.id, m);
     }
+    const campTex = this.makeCanvasTex(256, 96, (c, w, h) => {
+      c.fillStyle = '#dc2626'; c.fillRect(0, 0, w, h);
+      c.strokeStyle = '#facc15'; c.lineWidth = 8; c.strokeRect(5, 5, w - 10, h - 10);
+      c.fillStyle = '#ffffff'; c.font = '900 34px system-ui'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText('🔥 KAMPANYA!', w / 2, h / 2 + 2);
+    });
+    const campGeo = new THREE.PlaneGeometry(1.45, 0.54);
+    const campMat = new THREE.MeshBasicMaterial({ map: campTex, side: THREE.DoubleSide });
+    for (const pt of [{ x: 2.0, z: 6.0, ry: 0 }, { x: -2.0, z: 2.2, ry: 0 }, { x: -6.6, z: 8.1, ry: 0 }, { x: 10.6, z: 3.3, ry: -Math.PI / 2 }]) {
+      const m = new THREE.Mesh(campGeo, campMat);
+      m.position.set(pt.x, 2.55, pt.z);
+      m.rotation.y = pt.ry;
+      this.campaignSignsGroup.add(m);
+    }
+    this.campaignSignsGroup.visible = false;
+    ig.add(this.campaignSignsGroup);
   }
 
   private refreshOpenSign() {
@@ -306,6 +385,8 @@ export class SupermarketSim {
       <div class="sim-chip sim-bal" id="simBal">₺1.250,00</div>
       <div class="sim-chip sim-lvl"><span id="simLvl">Sv. 1</span><i class="sim-xpbar"><b id="simXpFill"></b></i></div>
       <div class="sim-chip sim-clk" id="simClk">Gün 1 · 08:00</div>
+      <div class="sim-camp-pill hide" id="simCampPill"></div>
+      <button class="sim-btn-lead" id="simLeadBtn" title="Lider Tablosu">🏆 Lider</button>
       <button class="sim-btn-char" id="simCharBtn" title="Karakterini Düzenle">🎨 Karakter</button>
       <button class="sim-btn-open" id="simOpenBtn">🔴 KAPALI</button>
       <button class="sim-btn-day" id="simDayBtn" title="Günü Bitir">🌙 Günü Bitir</button>
@@ -313,6 +394,7 @@ export class SupermarketSim {
     document.body.appendChild(this.hudEl);
     this.hudEl.querySelector('#simOpenBtn')!.addEventListener('click', () => this.toggleOpen());
     this.hudEl.querySelector('#simDayBtn')!.addEventListener('click', () => this.openDaySummary());
+    this.hudEl.querySelector('#simLeadBtn')!.addEventListener('click', () => this.openLeaderboard());
 
     this.carryEl = document.createElement('div');
     this.carryEl.id = 'simCarry';
@@ -325,6 +407,7 @@ export class SupermarketSim {
     this.priceEl = document.createElement('div'); this.priceEl.id = 'simPriceModal'; this.priceEl.className = 'sim-modal hide'; document.body.appendChild(this.priceEl);
     this.cashierEl = document.createElement('div'); this.cashierEl.id = 'simCashierModal'; this.cashierEl.className = 'sim-modal hide'; document.body.appendChild(this.cashierEl);
     this.dayEl = document.createElement('div'); this.dayEl.id = 'simDayModal'; this.dayEl.className = 'sim-modal hide'; document.body.appendChild(this.dayEl);
+    this.leaderEl = document.createElement('div'); this.leaderEl.id = 'simLeaderModal'; this.leaderEl.className = 'sim-modal hide'; document.body.appendChild(this.leaderEl);
 
     addEventListener('keydown', e => {
       if (e.key === 'Escape' && this.modalOpen) { this.closeAllModals(); e.stopPropagation(); }
@@ -343,10 +426,12 @@ export class SupermarketSim {
     this.priceProductId = null;
     this.checkoutCust = null;
     this.dayModalOpen = false;
+    this.leaderOpen = false;
     this.pcEl.classList.add('hide');
     this.priceEl.classList.add('hide');
     this.cashierEl.classList.add('hide');
     this.dayEl.classList.add('hide');
+    this.leaderEl.classList.add('hide');
   }
 
   renderHud() {
@@ -362,6 +447,17 @@ export class SupermarketSim {
     if (ob) {
       ob.textContent = this.state.open ? '🟢 AÇIK' : '🔴 KAPALI';
       ob.classList.toggle('is-open', this.state.open);
+    }
+    const cp = this.hudEl.querySelector('#simCampPill');
+    if (cp) {
+      if (this.activeCampaign) {
+        const rem = Math.max(0, Math.ceil((this.activeCampaign.endsAt - Date.now()) / 1000));
+        const mm = String(Math.floor(rem / 60)).padStart(2, '0'), ss2 = String(rem % 60).padStart(2, '0');
+        cp.textContent = this.activeCampaign.def.icon + ' ' + this.activeCampaign.def.name + ' · ' + mm + ':' + ss2;
+        cp.classList.remove('hide');
+      } else {
+        cp.classList.add('hide');
+      }
     }
     const db = this.hudEl.querySelector('#simDayBtn');
     if (db) db.classList.toggle('hide', this.state.open && this.state.clockMin < 1260);
@@ -434,7 +530,83 @@ export class SupermarketSim {
     this.deps.toast('☀️ Gün ' + this.state.day + ' başladı! (08:00)', 2600, true);
   }
 
-  openPc(tab: 'order' | 'manage' = 'order') {
+  effectivePrice(productId: string): { price: number; discountPct: number } {
+    const p = SIM_PRODUCTS.find(x => x.id === productId);
+    const base = this.state.prices[productId] ?? p?.market ?? 20;
+    const ac = this.activeCampaign;
+    if (ac && (ac.def.products === 'all' || ac.def.products.includes(productId))) {
+      const disc = Math.max(1, roundHalf(base * (1 - ac.def.discountPct / 100)));
+      return { price: disc, discountPct: ac.def.discountPct };
+    }
+    return { price: base, discountPct: 0 };
+  }
+
+  startCampaign(id: string): boolean {
+    const def = SIM_CAMPAIGNS.find(c => c.id === id);
+    if (!def) return false;
+    if (this.activeCampaign) {
+      this.deps.toast('⚠️ Zaten aktif bir kampanya var! Önce bitmesini bekle veya iptal et.', 2200);
+      return false;
+    }
+    if (this.state.balance < def.cost) {
+      this.deps.audio.play('error');
+      this.deps.toast('❌ Afiş masrafı için yetersiz bakiye (' + fmtTL(def.cost) + ')', 2200);
+      return false;
+    }
+    this.state.balance = roundHalf(this.state.balance - def.cost);
+    this.state.stats.spent = roundHalf(this.state.stats.spent + def.cost);
+    this.activeCampaign = { def, endsAt: Date.now() + def.durationSec * 1000 };
+    this.campaignSignsGroup.visible = true;
+    this.spawnT = Math.min(this.spawnT, 0.8);
+    this.saveState();
+    this.renderHud();
+    this.deps.audio.play('done');
+    this.deps.confetti(28);
+    this.deps.toast(def.icon + ' Kampanya başladı: ' + def.name + '! Müşteriler akın ediyor!', 3200, true);
+    if (this.pcOpen) this.renderPc();
+    return true;
+  }
+
+  stopCampaign() {
+    if (!this.activeCampaign) return;
+    this.activeCampaign = null;
+    this.campaignSignsGroup.visible = false;
+    this.renderHud();
+    this.deps.audio.play('click');
+    this.deps.toast('📣 Kampanya sonlandırıldı.', 1800);
+    if (this.pcOpen) this.renderPc();
+  }
+
+  openLeaderboard() {
+    this.closeAllModals();
+    this.leaderOpen = true;
+    const rows = (this.deps.getLeaderboard ? this.deps.getLeaderboard() : []).sort((a, b) => b.earned - a.earned);
+    const top = rows[0];
+    const medals = ['🥇', '🥈', '🥉'];
+    const listHtml = rows.length === 0
+      ? '<div class="sim-lead-empty">Henüz market kazancı kaydedilmedi. İlk satışı yap ve lider ol!</div>'
+      : rows.slice(0, 25).map((r, i) => {
+          const rankLbl = i < 3 ? medals[i] + ' #' + (i + 1) : '#' + (i + 1);
+          const dot = r.online ? '<i class="sim-on-dot" title="Çevrimiçi"></i>' : '';
+          return '<div class="sim-lead-row' + (r.isMe ? ' is-me' : '') + '">' +
+            '<span class="sim-lead-rank">' + rankLbl + '</span>' +
+            '<span class="sim-lead-name">' + dot + r.name + (r.isMe ? ' <small>(Sen)</small>' : '') + '</span>' +
+            '<b class="sim-lead-val">' + fmtTL(r.earned) + '</b>' +
+          '</div>';
+        }).join('');
+    this.leaderEl.innerHTML =
+      '<div class="sim-card sim-lead-card">' +
+        '<div class="sim-head sim-os-head"><b>🏆 Pehlivan Market Lider Tablosu</b><button id="simLeadClose">✕</button></div>' +
+        (top ? '<div class="sim-lead-champ">👑 #1 Lider: <b>' + top.name + '</b> · <span>' + fmtTL(top.earned) + '</span></div>' : '') +
+        '<div class="sim-lead-body">' + listHtml + '</div>' +
+        '<div class="sim-foot"><small style="margin-right:auto;color:#475569;font-weight:700">Senin Toplam Kazancın: ' + fmtTL(this.state.totalEarned) + '</small><button class="sim-primary" id="simLeadOk">Kapat</button></div>' +
+      '</div>';
+    this.leaderEl.classList.remove('hide');
+    this.leaderEl.querySelector('#simLeadClose')!.addEventListener('click', () => this.closeAllModals());
+    this.leaderEl.querySelector('#simLeadOk')!.addEventListener('click', () => this.closeAllModals());
+  }
+
+  openPc(tab: 'order' | 'campaign' | 'manage' = 'order') {
     this.closeAllModals();
     this.pcOpen = true;
     this.pcTab = tab;
@@ -495,7 +667,20 @@ export class SupermarketSim {
   private renderPc() {
     const tot = this.cartTotals();
     const stockVal = SIM_PRODUCTS.reduce((s, p) => s + (this.state.stock[p.id] ?? 0) * (this.state.prices[p.id] ?? p.market), 0);
-    const body = this.pcTab === 'order' ? `
+    const campBody = this.pcTab === 'campaign' ? (
+      (this.activeCampaign ? '<div class="sim-camp-active"><b>' + this.activeCampaign.def.icon + ' Aktif Kampanya: ' + this.activeCampaign.def.name + '</b><button class="sim-sec" id="simCampStop">İptal Et</button></div>' : '') +
+      '<div class="sim-camp-grid">' +
+      SIM_CAMPAIGNS.map(c => {
+        const isAct = this.activeCampaign?.def.id === c.id;
+        return '<div class="sim-camp-card' + (isAct ? ' on' : '') + '">' +
+          '<div class="sim-camp-top"><span>' + c.icon + '</span><div><b>' + c.name + '</b><small>' + c.desc + '</small></div></div>' +
+          '<div class="sim-camp-meta"><span>Süre: ' + (c.durationSec / 60).toFixed(1).replace('.0', '') + ' dk</span><b>Afiş: ' + fmtTL(c.cost) + '</b></div>' +
+          '<button class="sim-primary" data-camp="' + c.id + '"' + (this.activeCampaign ? ' disabled' : '') + '>' + (isAct ? '✓ Aktif' : '📣 Kampanyayı Başlat') + '</button>' +
+        '</div>';
+      }).join('') +
+      '</div>'
+    ) : '';
+    const body = this.pcTab === 'campaign' ? campBody : this.pcTab === 'order' ? `
       <div class="sim-prod-grid">
         ${SIM_PRODUCTS.map(p => {
           const st = this.state.stock[p.id] ?? 0;
@@ -533,6 +718,7 @@ export class SupermarketSim {
           <div><b>🖥️ PehlivanOS</b> <small>Bakiye: ${fmtTL(this.state.balance)}</small></div>
           <div class="sim-tabs">
             <button class="${this.pcTab === 'order' ? 'on' : ''}" data-tab="order">📦 Market</button>
+            <button class="${this.pcTab === 'campaign' ? 'on' : ''}" data-tab="campaign">📣 Kampanya</button>
             <button class="${this.pcTab === 'manage' ? 'on' : ''}" data-tab="manage">📊 Yönetim</button>
           </div>
           <button id="simPcClose">✕</button>
@@ -542,7 +728,7 @@ export class SupermarketSim {
     `;
     this.pcEl.querySelector('#simPcClose')!.addEventListener('click', () => this.closeAllModals());
     this.pcEl.querySelectorAll('button[data-tab]').forEach(b => b.addEventListener('click', () => {
-      this.pcTab = (b as HTMLElement).dataset.tab as 'order' | 'manage';
+      this.pcTab = (b as HTMLElement).dataset.tab as 'order' | 'campaign' | 'manage';
       this.renderPc();
     }));
     this.pcEl.querySelectorAll('button[data-inc]').forEach(b => b.addEventListener('click', () => this.addToCart((b as HTMLElement).dataset.inc!, 1)));
@@ -550,6 +736,8 @@ export class SupermarketSim {
     this.pcEl.querySelector('#simOrderBtn')?.addEventListener('click', () => this.placeOrder());
     this.pcEl.querySelector('#simPcToggleOpen')?.addEventListener('click', () => this.toggleOpen());
     this.pcEl.querySelector('#simPcEndDay')?.addEventListener('click', () => this.openDaySummary());
+    this.pcEl.querySelectorAll('button[data-camp]').forEach(b => b.addEventListener('click', () => this.startCampaign((b as HTMLElement).dataset.camp!)));
+    this.pcEl.querySelector('#simCampStop')?.addEventListener('click', () => this.stopCampaign());
   }
 
   private pickupBox(box: DeliveryBox) {
@@ -690,7 +878,8 @@ export class SupermarketSim {
     av.group.add(bag);
     this.custGroup.add(av.group);
 
-    const count = 1 + (id % 3);
+    const extra = this.activeCampaign ? this.activeCampaign.def.extraItems : 0;
+    const count = Math.min(stocked.length, 1 + (id % 3) + extra);
     const targets: string[] = [];
     for (let i = 0; i < count; i++) {
       const pick = stocked[(id + i * 3) % stocked.length];
@@ -715,9 +904,11 @@ export class SupermarketSim {
   private updateCustomers(dt: number) {
     if (this.state.open && this.state.clockMin < 1260) {
       this.spawnT -= dt;
-      if (this.spawnT <= 0 && this.customers.length < 4) {
+      const maxC = this.activeCampaign ? this.activeCampaign.def.maxCust : 4;
+      const mult = this.activeCampaign ? this.activeCampaign.def.spawnMult : 1;
+      if (this.spawnT <= 0 && this.customers.length < maxC) {
         this.spawnCustomerNow();
-        this.spawnT = 6.5 + Math.random() * 3.5;
+        this.spawnT = (6.5 + Math.random() * 3.5) / mult;
       }
     }
     const qList = this.queueCustomers();
@@ -735,16 +926,17 @@ export class SupermarketSim {
           if (c.waitT > 0.9) {
             c.waitT = 0;
             const st = this.state.stock[pid] ?? 0;
-            const pr = this.state.prices[pid] ?? prod.market;
+            const ep = this.effectivePrice(pid);
+            const pr = ep.price;
             if (st > 0) {
               if (pr > prod.market * 1.3) {
                 c.av.showEmote('😡');
                 this.deps.toast('💬 Müşteri: "' + prod.name + ' çok pahalı!"', 2000);
-              } else if (pr <= prod.market * 1.15 || Math.random() < 0.65) {
-                const take = Math.min(st, 1 + (c.id % 2));
+              } else if (ep.discountPct > 0 || pr <= prod.market * 1.15 || Math.random() < 0.65) {
+                const take = Math.min(st, 1 + (c.id % 2) + (ep.discountPct > 0 ? 1 : 0));
                 this.state.stock[pid] = st - take;
                 for (let k = 0; k < take; k++) {
-                  c.basket.push({ productId: pid, name: prod.name, icon: prod.icon, price: pr, scanned: false });
+                  c.basket.push({ productId: pid, name: prod.name, icon: prod.icon, price: pr, scanned: false, discountPct: ep.discountPct });
                 }
                 c.av.showEmote('🛒');
               }
@@ -858,7 +1050,9 @@ export class SupermarketSim {
   private finishCheckout(c: SimCustomer, total: number) {
     this.state.balance = roundHalf(this.state.balance + total);
     this.state.stats.sales = roundHalf(this.state.stats.sales + total);
+    this.state.totalEarned = roundHalf((this.state.totalEarned ?? 0) + total);
     this.state.stats.customers++;
+    this.deps.onEarn?.(this.state.totalEarned);
     this.addStoreXp(20);
     c.bagMesh.visible = true;
     c.state = 'leave';
@@ -913,7 +1107,7 @@ export class SupermarketSim {
           <div class="sim-basket">
             <div class="sim-bhead"><span>Sepetteki Ürünler</span><b>Okutulan: ${fmtTL(scannedTot)}</b></div>
             <div class="sim-blist">
-              ${c.basket.map((it, idx) => `<button class="sim-bitem ${it.scanned ? 'done' : ''}" data-sc="${idx}"><span>${it.icon} ${it.name}</span><b>${fmtTL(it.price)} ${it.scanned ? '✓' : '· Okut'}</b></button>`).join('')}
+              ${c.basket.map((it, idx) => `<button class="sim-bitem ${it.scanned ? 'done' : ''}" data-sc="${idx}"><span>${it.icon} ${it.name}${it.discountPct ? ' <em class="sim-disc">🔥 -%' + it.discountPct + '</em>' : ''}</span><b>${fmtTL(it.price)} ${it.scanned ? '✓' : '· Okut'}</b></button>`).join('')}
             </div>
           </div>
           <div class="sim-paybox">${payPanel}</div>
@@ -1040,6 +1234,20 @@ export class SupermarketSim {
         mat.opacity = 0.3;
       }
     }
+    if (this.activeCampaign) {
+      this.campHudTick += dt;
+      if (Date.now() >= this.activeCampaign.endsAt) {
+        const nm = this.activeCampaign.def.name;
+        this.activeCampaign = null;
+        this.campaignSignsGroup.visible = false;
+        this.renderHud();
+        this.deps.toast('📣 Kampanya sona erdi: ' + nm, 2600);
+        if (this.pcOpen) this.renderPc();
+      } else if (this.campHudTick >= 1) {
+        this.campHudTick = 0;
+        this.renderHud();
+      }
+    }
     this.updateCustomers(dt);
   }
 
@@ -1064,8 +1272,8 @@ export class SupermarketSim {
         if (!c) return null;
         const p = SIM_PRODUCTS[0];
         c.basket = [
-          { productId: p.id, name: p.name, icon: p.icon, price: this.state.prices[p.id] ?? p.market, scanned: false },
-          { productId: 'sut', name: 'Süt 1L', icon: '🥛', price: this.state.prices.sut ?? 40, scanned: false },
+          { productId: p.id, name: p.name, icon: p.icon, price: this.effectivePrice(p.id).price, scanned: false, discountPct: this.effectivePrice(p.id).discountPct },
+          { productId: 'sut', name: 'Süt 1L', icon: '🥛', price: this.effectivePrice('sut').price, scanned: false, discountPct: this.effectivePrice('sut').discountPct },
         ];
         c.payMethod = payMethod;
         const tot = roundHalf(c.basket.reduce((s, x) => s + x.price, 0));
@@ -1083,6 +1291,11 @@ export class SupermarketSim {
       openDaySummary: () => this.openDaySummary(),
       startNextDay: () => this.startNextDay(),
       closeAllModals: () => this.closeAllModals(),
+      startCampaign: (id: string) => this.startCampaign(id),
+      stopCampaign: () => this.stopCampaign(),
+      getActiveCampaign: () => this.activeCampaign ? { id: this.activeCampaign.def.id, name: this.activeCampaign.def.name, signsVis: this.campaignSignsGroup.visible } : null,
+      openLeaderboard: () => this.openLeaderboard(),
+      getLeaderboard: () => this.deps.getLeaderboard ? this.deps.getLeaderboard() : [],
     };
   }
 }
