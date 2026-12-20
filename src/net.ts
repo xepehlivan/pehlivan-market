@@ -3,7 +3,9 @@ import { createClient, type SupabaseClient, type RealtimeChannel } from '@supaba
 import { type PlayerData, rankOf, today, colorFor } from './data';
 
 export interface PosMsg { id: string; x: number; y: number; z: number; ry: number; s: number; w: number; t: string }
-export interface PresenceMeta { id: string; name: string; rank: string; color: string; points: number; at: number; char?: CharConfig; marketEarned?: number }
+export interface PresenceMeta { id: string; name: string; rank: string; color: string; points: number; at: number; char?: CharConfig; marketEarned?: number; marketSeason?: number; marketProfit?: number; marketDay?: number; marketSold?: number }
+/** ?qa=1: otomatik testler Supabase players tablosuna yazmaz */
+export const QA_MODE = (() => { try { return new URLSearchParams(location.search).get('qa') === '1'; } catch { return false; } })();
 export type NetMode = 'offline' | 'online';
 export type ConnState = 'connecting' | 'connected' | 'disconnected' | 'offline';
 export interface NetHandlers {
@@ -224,7 +226,7 @@ export class Net {
   }
   async updateMeta(meta: PresenceMeta) {
     const prev = this.meta; this.meta = meta;
-    if (prev && prev.rank === meta.rank && prev.points === meta.points && prev.name === meta.name) return;
+    if (prev && prev.rank === meta.rank && prev.points === meta.points && prev.name === meta.name && prev.marketProfit === meta.marketProfit && prev.marketEarned === meta.marketEarned && prev.marketDay === meta.marketDay && JSON.stringify(prev.char ?? null) === JSON.stringify(meta.char ?? null)) return;
     if (this.mode === 'online') this.track(true); else this.bc?.postMessage({ k: 'hb', d: meta });
   }
   get ready() { return this.mode === 'online' && this.joined; }
@@ -243,6 +245,7 @@ export class Net {
   private lastErr = 0;
   async save(p: PlayerData) {
     p.updatedAt = Date.now(); saveLocal(p);
+    if (QA_MODE) return true; // ?qa=1: test koşuları canlı oyuncu tablosuna yazmaz
     if (this.mode === 'online' && this.sb && this.canWrite) {
       const { error } = await this.sb.from('players').upsert(toRow(p), { onConflict: 'id' });
       if (error && Date.now() - this.lastErr > 15000) { this.lastErr = Date.now(); console.warn('[net] kayıt hatası', error.message); this.h.status('Kayıt hatası — tekrar denenecek', 'online'); }

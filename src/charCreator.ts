@@ -1,16 +1,19 @@
 import * as THREE from 'three';
 import { Avatar } from './avatar';
 import {
-  CHAR_ACCESSORIES, CHAR_COLORS, FEMALE_VARIANTS, MALE_VARIANTS,
-  charSummary, loadCharConfig, saveCharConfig,
-  type CharAccessory, type CharConfig, type CharGender, type CharSize,
+  CHAR_COLORS, CHAR_COLORS_EXTRA, FEMALE_VARIANTS, MALE_VARIANTS, SKIN_TONES, HEAD_OPTIONS, HEAD_COLORS, GLASSES_OPTIONS, GEAR_OPTIONS, SHOE_COLORS, SIZE_OPTIONS,
+  charSummary, loadCharConfig, saveCharConfig, normalizeChar,
+  type CharConfig, type CharGender, type CharSize, type CharHead, type CharGlasses, type CharGear,
 } from './charConfig';
+
+type Tab = 'model' | 'head' | 'clothes';
 
 export class CharCreator {
   isOpen = false;
   private cfg: CharConfig;
   private draft: CharConfig;
   private el: HTMLElement;
+  private tab: Tab = 'model';
   private onSaveCb: (cfg: CharConfig) => void;
   private getPlayerKey: () => string | undefined;
 
@@ -53,6 +56,7 @@ export class CharCreator {
     if (this.isOpen) return;
     this.isOpen = true;
     this.draft = { ...this.cfg };
+    this.tab = 'model';
     this.el.classList.remove('hide');
     this.render();
     this.startPreview();
@@ -71,20 +75,26 @@ export class CharCreator {
     if (patch.gender && patch.gender !== this.draft.gender && patch.variant === undefined) {
       next.variant = patch.gender === 'female' ? FEMALE_VARIANTS[0].id : MALE_VARIANTS[0].id;
     }
-    this.draft = next;
+    this.draft = normalizeChar(next);
     if (this.pAv) this.pAv.setCustom(this.draft);
     this.syncButtons();
   }
 
   randomize() {
+    const pick = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)];
     const gender: CharGender = Math.random() < 0.5 ? 'male' : 'female';
     const vList = gender === 'female' ? FEMALE_VARIANTS : MALE_VARIANTS;
-    const variant = vList[Math.floor(Math.random() * vList.length)].id;
-    const topColor = CHAR_COLORS[Math.floor(Math.random() * CHAR_COLORS.length)];
-    const bottomColor = CHAR_COLORS[Math.floor(Math.random() * CHAR_COLORS.length)];
-    const accessory = CHAR_ACCESSORIES[Math.floor(Math.random() * CHAR_ACCESSORIES.length)].id;
-    const size: CharSize = Math.random() < 0.35 ? 'kid' : 'normal';
-    this.setDraft({ gender, variant, topColor, bottomColor, accessory, size });
+    const clothes = [...CHAR_COLORS, ...CHAR_COLORS_EXTRA];
+    this.setDraft({
+      gender, variant: pick(vList).id,
+      skin: Math.random() < 0.25 ? '' : pick(SKIN_TONES).color,
+      head: pick(HEAD_OPTIONS).id, headColor: pick(HEAD_COLORS).color,
+      glasses: Math.random() < 0.5 ? 'none' : pick(GLASSES_OPTIONS).id,
+      gear: Math.random() < 0.3 ? 'none' : pick(GEAR_OPTIONS).id,
+      topColor: pick(clothes), bottomColor: pick(clothes),
+      shoeColor: pick(SHOE_COLORS).color,
+      size: pick(SIZE_OPTIONS).id,
+    });
   }
 
   save() {
@@ -95,29 +105,46 @@ export class CharCreator {
     this.close();
   }
 
+  private sw(attr: string, list: { color: string; label: string }[], extra = '') {
+    return list.map(c => '<button type="button" class="cc-sw" ' + attr + '="' + c.color + '" style="background:' + c.color + '" title="' + c.label + '" aria-label="' + c.label + '"></button>').join('') + extra;
+  }
+  private pills<T extends string>(attr: string, list: { id: T; icon: string; label: string }[]) {
+    return list.map(o => '<button type="button" class="cc-pill" ' + attr + '="' + o.id + '">' + o.icon + ' ' + o.label + '</button>').join('');
+  }
+
   private render() {
     const d = this.draft;
     const vList = d.gender === 'female' ? FEMALE_VARIANTS : MALE_VARIANTS;
     const varBtns = vList.map(v => '<button type="button" class="cc-pill" data-var="' + v.id + '">' + v.label + '</button>').join('');
-    const topBtns = CHAR_COLORS.map(c => '<button type="button" class="cc-sw" data-top="' + c + '" style="background:' + c + '" aria-label="' + c + '"></button>').join('');
-    const botBtns = CHAR_COLORS.map(c => '<button type="button" class="cc-sw" data-bot="' + c + '" style="background:' + c + '" aria-label="' + c + '"></button>').join('');
-    const accBtns = CHAR_ACCESSORIES.map(a => '<button type="button" class="cc-pill" data-acc="' + a.id + '">' + a.icon + ' ' + a.label + '</button>').join('');
+    const cloth = [...CHAR_COLORS, ...CHAR_COLORS_EXTRA].map(c => ({ color: c, label: c }));
     this.el.innerHTML =
       '<div class="cc-card">' +
         '<div class="cc-head"><b>🎨 Karakterini Oluştur</b>' +
           '<div class="cc-head-acts"><button type="button" class="cc-rand" id="ccRand">🎲 Rastgele</button><button type="button" class="cc-close" id="ccClose">✕</button></div>' +
         '</div>' +
+        '<div class="cc-tabs"><button type="button" data-tab="model">🧍 Model & Ten</button><button type="button" data-tab="head">💇 Saç & Gözlük</button><button type="button" data-tab="clothes">👕 Kıyafet</button></div>' +
         '<div class="cc-body">' +
           '<div class="cc-preview-col"><canvas id="ccCanvas" width="220" height="250"></canvas>' +
             '<div class="cc-turn"><button type="button" id="ccTurnL">◀</button><small>Canlı 3B Önizleme</small><button type="button" id="ccTurnR">▶</button></div>' +
           '</div>' +
           '<div class="cc-opts">' +
-            '<div class="cc-sec"><label>Cinsiyet</label><div class="cc-row"><button type="button" class="cc-pill" data-gender="male">👦 Erkek</button><button type="button" class="cc-pill" data-gender="female">👧 Kadın</button></div></div>' +
-            '<div class="cc-sec"><label>Karakter Modeli</label><div class="cc-row cc-wrap" id="ccVarRow">' + varBtns + '</div></div>' +
-            '<div class="cc-sec"><label>Üst Kıyafet Rengi</label><div class="cc-swatches">' + topBtns + '</div></div>' +
-            '<div class="cc-sec"><label>Alt / Pantolon Rengi</label><div class="cc-swatches">' + botBtns + '</div></div>' +
-            '<div class="cc-sec"><label>Aksesuar / Şapka</label><div class="cc-row cc-wrap">' + accBtns + '</div></div>' +
-            '<div class="cc-sec"><label>Boy</label><div class="cc-row"><button type="button" class="cc-pill" data-size="normal">🧑 Normal</button><button type="button" class="cc-pill" data-size="kid">🧒 Çocuk (Selim)</button></div></div>' +
+            '<div class="cc-pane" data-pane="model">' +
+              '<div class="cc-sec"><label>Cinsiyet</label><div class="cc-row"><button type="button" class="cc-pill" data-gender="male">👦 Erkek</button><button type="button" class="cc-pill" data-gender="female">👧 Kadın</button></div></div>' +
+              '<div class="cc-sec"><label>Karakter Modeli</label><div class="cc-row cc-wrap" id="ccVarRow">' + varBtns + '</div></div>' +
+              '<div class="cc-sec"><label>Ten Rengi</label><div class="cc-swatches"><button type="button" class="cc-sw cc-sw-orig" data-skin="" title="Orijinal" aria-label="Orijinal"></button>' + this.sw('data-skin', SKIN_TONES) + '</div></div>' +
+              '<div class="cc-sec"><label>Boy / Yapı</label><div class="cc-row cc-wrap">' + this.pills('data-size', SIZE_OPTIONS) + '</div></div>' +
+            '</div>' +
+            '<div class="cc-pane" data-pane="head">' +
+              '<div class="cc-sec"><label>Saç / Başlık</label><div class="cc-row cc-wrap">' + this.pills('data-head', HEAD_OPTIONS) + '</div></div>' +
+              '<div class="cc-sec"><label>Saç / Başlık Rengi</label><div class="cc-swatches">' + this.sw('data-hcol', HEAD_COLORS) + '</div></div>' +
+              '<div class="cc-sec"><label>Gözlük</label><div class="cc-row cc-wrap">' + this.pills('data-glasses', GLASSES_OPTIONS) + '</div></div>' +
+            '</div>' +
+            '<div class="cc-pane" data-pane="clothes">' +
+              '<div class="cc-sec"><label>Üst Kıyafet Rengi</label><div class="cc-swatches">' + this.sw('data-top', cloth) + '</div></div>' +
+              '<div class="cc-sec"><label>Alt / Pantolon Rengi</label><div class="cc-swatches">' + this.sw('data-bot', cloth) + '</div></div>' +
+              '<div class="cc-sec"><label>Ayakkabı Rengi</label><div class="cc-swatches">' + this.sw('data-shoe', SHOE_COLORS) + '</div></div>' +
+              '<div class="cc-sec"><label>Kıyafet / Ekipman</label><div class="cc-row cc-wrap">' + this.pills('data-gear', GEAR_OPTIONS) + '</div></div>' +
+            '</div>' +
           '</div>' +
         '</div>' +
         '<div class="cc-foot"><button type="button" class="cc-cancel" id="ccCancel">Vazgeç</button><button type="button" class="cc-save" id="ccSave">✓ Karakteri Kaydet</button></div>' +
@@ -129,11 +156,17 @@ export class CharCreator {
     this.el.querySelector('#ccSave')!.addEventListener('click', () => this.save());
     this.el.querySelector('#ccTurnL')!.addEventListener('click', () => { this.pYaw -= 0.7; });
     this.el.querySelector('#ccTurnR')!.addEventListener('click', () => { this.pYaw += 0.7; });
+    this.el.querySelectorAll('button[data-tab]').forEach(b => b.addEventListener('click', () => { this.tab = (b as HTMLElement).dataset.tab as Tab; this.syncButtons(); }));
     this.el.querySelectorAll('button[data-gender]').forEach(b => b.addEventListener('click', () => this.setDraft({ gender: (b as HTMLElement).dataset.gender as CharGender })));
+    this.el.querySelectorAll('button[data-skin]').forEach(b => b.addEventListener('click', () => this.setDraft({ skin: (b as HTMLElement).dataset.skin! })));
+    this.el.querySelectorAll('button[data-size]').forEach(b => b.addEventListener('click', () => this.setDraft({ size: (b as HTMLElement).dataset.size as CharSize })));
+    this.el.querySelectorAll('button[data-head]').forEach(b => b.addEventListener('click', () => this.setDraft({ head: (b as HTMLElement).dataset.head as CharHead })));
+    this.el.querySelectorAll('button[data-hcol]').forEach(b => b.addEventListener('click', () => this.setDraft({ headColor: (b as HTMLElement).dataset.hcol! })));
+    this.el.querySelectorAll('button[data-glasses]').forEach(b => b.addEventListener('click', () => this.setDraft({ glasses: (b as HTMLElement).dataset.glasses as CharGlasses })));
     this.el.querySelectorAll('button[data-top]').forEach(b => b.addEventListener('click', () => this.setDraft({ topColor: (b as HTMLElement).dataset.top! })));
     this.el.querySelectorAll('button[data-bot]').forEach(b => b.addEventListener('click', () => this.setDraft({ bottomColor: (b as HTMLElement).dataset.bot! })));
-    this.el.querySelectorAll('button[data-acc]').forEach(b => b.addEventListener('click', () => this.setDraft({ accessory: (b as HTMLElement).dataset.acc as CharAccessory })));
-    this.el.querySelectorAll('button[data-size]').forEach(b => b.addEventListener('click', () => this.setDraft({ size: (b as HTMLElement).dataset.size as CharSize })));
+    this.el.querySelectorAll('button[data-shoe]').forEach(b => b.addEventListener('click', () => this.setDraft({ shoeColor: (b as HTMLElement).dataset.shoe! })));
+    this.el.querySelectorAll('button[data-gear]').forEach(b => b.addEventListener('click', () => this.setDraft({ gear: (b as HTMLElement).dataset.gear as CharGear })));
     this.bindVariantButtons();
     this.syncButtons();
   }
@@ -150,12 +183,20 @@ export class CharCreator {
       varRow.innerHTML = vList.map(v => '<button type="button" class="cc-pill" data-var="' + v.id + '">' + v.label + '</button>').join('');
       this.bindVariantButtons();
     }
-    this.el.querySelectorAll('button[data-gender]').forEach(b => b.classList.toggle('on', (b as HTMLElement).dataset.gender === d.gender));
-    this.el.querySelectorAll('button[data-var]').forEach(b => b.classList.toggle('on', Number((b as HTMLElement).dataset.var) === d.variant));
-    this.el.querySelectorAll('button[data-top]').forEach(b => b.classList.toggle('on', (b as HTMLElement).dataset.top === d.topColor));
-    this.el.querySelectorAll('button[data-bot]').forEach(b => b.classList.toggle('on', (b as HTMLElement).dataset.bot === d.bottomColor));
-    this.el.querySelectorAll('button[data-acc]').forEach(b => b.classList.toggle('on', (b as HTMLElement).dataset.acc === d.accessory));
-    this.el.querySelectorAll('button[data-size]').forEach(b => b.classList.toggle('on', (b as HTMLElement).dataset.size === d.size));
+    const on = (sel: string, key: string, val: string | number) => this.el.querySelectorAll(sel).forEach(b => b.classList.toggle('on', String((b as HTMLElement).dataset[key]) === String(val)));
+    on('button[data-gender]', 'gender', d.gender);
+    on('button[data-var]', 'var', d.variant);
+    on('button[data-skin]', 'skin', d.skin);
+    on('button[data-size]', 'size', d.size);
+    on('button[data-head]', 'head', d.head);
+    on('button[data-hcol]', 'hcol', d.headColor);
+    on('button[data-glasses]', 'glasses', d.glasses);
+    on('button[data-top]', 'top', d.topColor);
+    on('button[data-bot]', 'bot', d.bottomColor);
+    on('button[data-shoe]', 'shoe', d.shoeColor);
+    on('button[data-gear]', 'gear', d.gear);
+    this.el.querySelectorAll('button[data-tab]').forEach(b => b.classList.toggle('on', (b as HTMLElement).dataset.tab === this.tab));
+    this.el.querySelectorAll('.cc-pane').forEach(p => p.classList.toggle('hide', (p as HTMLElement).dataset.pane !== this.tab));
   }
 
   private startPreview() {
@@ -211,6 +252,7 @@ export class CharCreator {
       randomize: () => this.randomize(),
       save: () => this.save(),
       getCurrent: () => this.current,
+      getDraft: () => ({ ...this.draft }),
       isOpen: () => this.isOpen,
     };
   }

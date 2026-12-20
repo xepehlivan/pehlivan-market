@@ -503,3 +503,32 @@ body.mobile.landscape #ticker{bottom:calc(70px + var(--sab, 0px));left:calc(130p
   .sim-btn-lead, .sim-camp-pill { padding: 4px 7px; font-size: 11px; }
   .sim-camp-grid { grid-template-columns: 1fr; }
 }
+
+/* ===== Karakter oluşturucu v2 (MO-29) ===== */
+.cc-tabs { display: flex; gap: 6px; padding: 8px 12px 0; background: #f8fafc; }
+.cc-tabs button { flex: 1; border: 1px solid #cbd5e1; background: #e2e8f0; color: #334155; border-radius: 9px 9px 0 0; padding: 6px 8px; font-weight: 800; font-size: 12px; cursor: pointer; }
+.cc-tabs button.on { background: #2563eb; color: #fff; border-color: #1d4ed8; }
+.cc-pane { display: flex; flex-direction: column; gap: 9px; }
+.cc-pane.hide { display: none; }
+.cc-opts { min-height: 0; }
+.cc-sw-orig { background: conic-gradient(#fde4c7, #c68642, #5c3a21, #fde4c7) !important; position: relative; }
+@media (max-height: 520px) {
+  .cc-card { max-height: 98vh; }
+  .cc-head { padding: 5px 10px; font-size: 13px; }
+  .cc-tabs { padding: 4px 8px 0; }
+  .cc-tabs button { padding: 4px 6px; font-size: 11px; }
+  .cc-body { padding: 6px 8px; }
+  #ccCanvas { width: 140px; height: 160px; }
+  .cc-foot { padding: 5px 10px; }
+  .cc-cancel, .cc-save { padding: 5px 12px; font-size: 12px; }
+  .cc-sec label { margin-bottom: 2px; font-size: 10px; }
+  .cc-pane { gap: 6px; }
+}
+.sim-chip.sim-profit { background: #14532d; color: #bbf7d0; font-weight: 800; }
+.sim-chip.sim-profit.neg { background: #7f1d1d; color: #fecaca; }
+.sim-lead-note { padding: 6px 12px; font-size: 11.5px; color: #475569; background: #fef9c3; border-bottom: 1px solid #fde68a; }
+.sim-lead-row2 .sim-lead-name { flex-direction: column; align-items: flex-start; gap: 1px; }
+.sim-lead-nm { display: flex; align-items: center; gap: 6px; }
+.sim-lead-sub { font-size: 10.5px; color: #64748b; font-weight: 600; }
+.sim-lead-profit { font-size: 16px; font-weight: 900; }
+.sim-lead-profit.neg, .sim-day-grid b.neg { color: #dc2626; }

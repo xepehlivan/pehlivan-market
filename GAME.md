@@ -192,3 +192,10 @@ Apartman kapısı duvardan yaklaşık 2,86 m açıktaydı: v2'deki gibi `bb.max.
 ## Market Kazanç Lider Tablosu & Satış Kampanyaları (MO-28)
 - **🏆 Lider Tablosu:** Her oyuncunun toplam market satış kazancı (totalEarned, ₺) oyuncu bazlı localStorage ve Supabase players.task_counts.marketEarned + PresenceMeta.marketEarned ile senkronize edilir. Üst HUD'daki "🏆 Lider" düğmesi tüm oyuncuları en yüksek ₺ kazanca göre sıralar (🥇/🥈/🥉 madalyaları, çevrimiçi göstergesi, #1 Lider başlığı).
 - **📣 Satış Kampanyaları (PehlivanOS → Kampanya sekmesi):** 4 kampanya (Hafta Sonu Fırsatı %15, İçecek & Atıştırmalık Şöleni %20, Taze Manav & Ekmek Günleri %15, Büyük Pehlivan İndirimi %25). Aktif kampanya müşteri akınını (1.8×–2.5×), eşzamanlı müşteri kapasitesini (6–8) ve sepet büyüklüğünü artırır; kasada indirimli fiyat ve "🔥 -%X" etiketi gösterilir; market raflarının üstünde 3B kırmızı "🔥 KAMPANYA!" tabelaları görünür ve üst HUD'da geri sayım hapı yanar.
+
+## Karakter Oluşturucu v2 & Net Kâr Sezonu (MO-29)
+- **Daha fazla karakter seçeneği:** 3 sekmeli modal (Model & Ten / Saç & Gözlük / Kıyafet). 14 Kenney modeli korunur; Ten Rengi (Orijinal + 6 ton; yalnız baş ve eller, kıyafet etkilenmez), Saç/Başlık (9 seçenek) + Saç/Başlık Rengi (8), ayrı Gözlük yuvası (5), ayrı Kıyafet/Ekipman yuvası (7: Önlük, Kasa Yeleği, Sırt Çantası, Papyon, Kravat, Atkı), Üst/Alt renkler 18'er, Ayakkabı Rengi (8), Boy (Çocuk, Kısa, Normal, Uzun). 🎲 Rastgele tüm yeni seçenekleri de değiştirir. Eski pm_char_v1 kayıtları yeni yuvalara taşınır.
+- **Yeni sezon (MARKET_SEASON = 2):** Market kaydı pm_sim_v2_<oyuncu>; eski pm_sim_v1* kayıtları açılışta silinir. Herkes ₺1.250 ve ₺0 Net Kâr ile başlar.
+- **Net Kâr:** kasada her satılan ürün için (satış fiyatı − alış maliyeti) eklenir; kampanya başlatılınca kampanya ücreti düşülür. Stok siparişi kârı düşürmez. 🏆 Pehlivan Market Kâr Liderliği en yüksek Net Kâr'a göre sıralar; satırda Ciro · Gün · satış sayısı gösterilir. Yalnız marketSeason === 2 kayıtları listelenir.
+- **?qa=1:** Otomatik testlerde Supabase players tablosuna yazılmaz.
+- Yedek: `yedek-karakter-kar-sifirlama-oncesi` (51dbef0).

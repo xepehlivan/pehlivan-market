@@ -52,7 +52,7 @@ export const SIM_CAMPAIGNS: SimCampaign[] = [
   { id: 'buyuk', name: 'Büyük Pehlivan İndirimi', icon: '🎉', desc: 'Tüm mağazada %25 indirim · Müşteri akını 2.5×!', products: 'all', discountPct: 25, durationSec: 150, cost: 80, spawnMult: 2.5, extraItems: 2, maxCust: 8 },
 ];
 
-export interface LeaderEntry { id: string; name: string; earned: number; online: boolean; isMe: boolean; }
+export interface LeaderEntry { id: string; name: string; earned: number; profit: number; day: number; sold: number; online: boolean; isMe: boolean; }
 
 interface SimSave {
   balance: number;
@@ -65,6 +65,9 @@ interface SimSave {
   prices: Record<string, number>;
   stats: { sales: number; spent: number; customers: number };
   totalEarned: number;
+  netProfit: number;
+  itemsSold: number;
+  campaignSpent: number;
 }
 
 interface DeliveryBox {
@@ -107,7 +110,19 @@ interface SimCustomer {
   exitX: number;
 }
 
-const SAVE_KEY = 'pm_sim_v1';
+export const MARKET_SEASON = 2;
+const SAVE_KEY = 'pm_sim_v2';
+const LEGACY_SAVE_KEY = 'pm_sim_v1';
+/** Eski sezon (v1) market kayıtlarını sil: herkes sıfırdan başlar */
+export function wipeLegacySimSaves() {
+  try {
+    const del: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && (k === LEGACY_SAVE_KEY || k.startsWith(LEGACY_SAVE_KEY + '_'))) del.push(k); }
+    for (const k of del) localStorage.removeItem(k);
+  } catch { /* ignore */ }
+}
+export const fmtProfit = (n: number) => (n > 0 ? '+' : n < 0 ? '-' : '') + fmtTL(Math.abs(n));
+const r2 = (n: number) => Math.round(n * 100) / 100;
 const fmtTL = (n: number) => '₺' + n.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const fmtClock = (m: number) => {
   const hh = Math.floor(m / 60), mm = Math.floor(m % 60);
@@ -205,10 +220,14 @@ export class SupermarketSim {
       prices,
       stats: { sales: 0, spent: 0, customers: 0 },
       totalEarned: 0,
+      netProfit: 0,
+      itemsSold: 0,
+      campaignSpent: 0,
     };
   }
 
   private loadState(): SimSave {
+    wipeLegacySimSaves();
     const def = this.defaultState();
     try {
       const raw = localStorage.getItem(SAVE_KEY);
@@ -232,11 +251,11 @@ export class SupermarketSim {
     } catch { /* ignore */ }
   }
 
-  setPlayer(playerKey: string, syncedEarned = 0) {
+  setPlayer(playerKey: string, syncedEarned = 0, synced?: { profit: number; sold: number; day: number }) {
     this.playerKey = playerKey;
     const def = this.defaultState();
     try {
-      const raw = localStorage.getItem(SAVE_KEY + '_' + playerKey) ?? localStorage.getItem(SAVE_KEY);
+      const raw = localStorage.getItem(SAVE_KEY + '_' + playerKey);
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<SimSave>;
         this.state = {
@@ -249,6 +268,7 @@ export class SupermarketSim {
         };
       } else {
         this.state = { ...def, totalEarned: Math.max(0, syncedEarned) };
+        if (synced) { this.state.netProfit = synced.profit; this.state.itemsSold = synced.sold; }
       }
     } catch {
       this.state = { ...def, totalEarned: Math.max(0, syncedEarned) };
@@ -383,6 +403,7 @@ export class SupermarketSim {
     this.hudEl.className = 'sim-hud hide';
     this.hudEl.innerHTML = `
       <div class="sim-chip sim-bal" id="simBal">₺1.250,00</div>
+      <div class="sim-chip sim-profit" id="simProfit" title="Net Kâr: satış − satılan ürün maliyeti − kampanya gideri">📈 ₺0,00</div>
       <div class="sim-chip sim-lvl"><span id="simLvl">Sv. 1</span><i class="sim-xpbar"><b id="simXpFill"></b></i></div>
       <div class="sim-chip sim-clk" id="simClk">Gün 1 · 08:00</div>
       <div class="sim-camp-pill hide" id="simCampPill"></div>
@@ -437,6 +458,7 @@ export class SupermarketSim {
   renderHud() {
     const bal = this.hudEl.querySelector('#simBal');
     if (bal) bal.textContent = fmtTL(this.state.balance);
+    const pfEl = this.hudEl.querySelector('#simProfit'); if (pfEl) { const v = this.state.netProfit ?? 0; pfEl.textContent = '📈 ' + fmtProfit(v); pfEl.classList.toggle('neg', v < 0); }
     const lvl = this.hudEl.querySelector('#simLvl');
     if (lvl) lvl.textContent = 'Sv. ' + this.state.level;
     const xp = this.hudEl.querySelector('#simXpFill') as HTMLElement | null;
@@ -496,6 +518,7 @@ export class SupermarketSim {
     this.closeAllModals();
     this.dayModalOpen = true;
     const net = this.state.stats.sales - this.state.stats.spent;
+    const np = this.state.netProfit ?? 0;
     this.dayEl.innerHTML = `
       <div class="sim-card sim-day-card">
         <div class="sim-head"><b>📊 Gün ${this.state.day} Sonu Raporu</b><button id="simDayClose">✕</button></div>
@@ -503,7 +526,9 @@ export class SupermarketSim {
           <div><span>Müşteri Sayısı</span><b>${this.state.stats.customers}</b></div>
           <div><span>Toplam Satış</span><b class="pos">${fmtTL(this.state.stats.sales)}</b></div>
           <div><span>Toptan Harcama</span><b class="neg">-${fmtTL(this.state.stats.spent)}</b></div>
-          <div><span>Net Kâr</span><b class="${net >= 0 ? 'pos' : 'neg'}">${net >= 0 ? '+' : ''}${fmtTL(net)}</b></div>
+          <div><span>Günlük Kasa Farkı</span><b class="${net >= 0 ? 'pos' : 'neg'}">${net >= 0 ? '+' : ''}${fmtTL(net)}</b></div>
+          <div><span>Toplam Net Kâr</span><b class="${np >= 0 ? 'pos' : 'neg'}">${fmtProfit(np)}</b></div>
+          <div><span>Toplam Ciro</span><b class="pos">${fmtTL(this.state.totalEarned ?? 0)}</b></div>
         </div>
         <div class="sim-foot">
           <button class="sim-primary" id="simNextDayBtn">☀️ Yeni Güne Başla (08:00)</button>
@@ -517,6 +542,7 @@ export class SupermarketSim {
 
   startNextDay() {
     this.state.day++;
+    this.deps.onEarn?.(this.state.totalEarned ?? 0);
     this.state.clockMin = 480;
     this.state.open = false;
     this.state.stats = { sales: 0, spent: 0, customers: 0 };
@@ -555,6 +581,9 @@ export class SupermarketSim {
     }
     this.state.balance = roundHalf(this.state.balance - def.cost);
     this.state.stats.spent = roundHalf(this.state.stats.spent + def.cost);
+    this.state.campaignSpent = r2((this.state.campaignSpent ?? 0) + def.cost);
+    this.state.netProfit = r2((this.state.netProfit ?? 0) - def.cost);
+    this.deps.onEarn?.(this.state.totalEarned);
     this.activeCampaign = { def, endsAt: Date.now() + def.durationSec * 1000 };
     this.campaignSignsGroup.visible = true;
     this.spawnT = Math.min(this.spawnT, 0.8);
@@ -580,26 +609,29 @@ export class SupermarketSim {
   openLeaderboard() {
     this.closeAllModals();
     this.leaderOpen = true;
-    const rows = (this.deps.getLeaderboard ? this.deps.getLeaderboard() : []).sort((a, b) => b.earned - a.earned);
+    const rows = (this.deps.getLeaderboard ? this.deps.getLeaderboard() : []).sort((a, b) => (b.profit - a.profit) || (b.earned - a.earned));
     const top = rows[0];
     const medals = ['🥇', '🥈', '🥉'];
     const listHtml = rows.length === 0
-      ? '<div class="sim-lead-empty">Henüz market kazancı kaydedilmedi. İlk satışı yap ve lider ol!</div>'
+      ? '<div class="sim-lead-empty">Yeni sezon başladı! İlk satışı yap, Net Kârını artır ve lider ol! 🛒</div>'
       : rows.slice(0, 25).map((r, i) => {
           const rankLbl = i < 3 ? medals[i] + ' #' + (i + 1) : '#' + (i + 1);
           const dot = r.online ? '<i class="sim-on-dot" title="Çevrimiçi"></i>' : '';
-          return '<div class="sim-lead-row' + (r.isMe ? ' is-me' : '') + '">' +
+          const pf = r.profit ?? 0;
+          return '<div class="sim-lead-row sim-lead-row2' + (r.isMe ? ' is-me' : '') + '">' +
             '<span class="sim-lead-rank">' + rankLbl + '</span>' +
-            '<span class="sim-lead-name">' + dot + r.name + (r.isMe ? ' <small>(Sen)</small>' : '') + '</span>' +
-            '<b class="sim-lead-val">' + fmtTL(r.earned) + '</b>' +
+            '<span class="sim-lead-name"><span class="sim-lead-nm">' + dot + r.name + (r.isMe ? ' <small>(Sen)</small>' : '') + '</span>' +
+              '<small class="sim-lead-sub">Ciro: ' + fmtTL(r.earned ?? 0) + ' · Gün ' + (r.day ?? 1) + ' · ' + (r.sold ?? 0) + ' satış</small></span>' +
+            '<b class="sim-lead-val sim-lead-profit ' + (pf < 0 ? 'neg' : 'pos') + '">' + fmtProfit(pf) + '</b>' +
           '</div>';
         }).join('');
     this.leaderEl.innerHTML =
       '<div class="sim-card sim-lead-card">' +
-        '<div class="sim-head sim-os-head"><b>🏆 Pehlivan Market Lider Tablosu</b><button id="simLeadClose">✕</button></div>' +
-        (top ? '<div class="sim-lead-champ">👑 #1 Lider: <b>' + top.name + '</b> · <span>' + fmtTL(top.earned) + '</span></div>' : '') +
+        '<div class="sim-head sim-os-head"><b>🏆 Pehlivan Market Kâr Liderliği</b><button id="simLeadClose">✕</button></div>' +
+        '<div class="sim-lead-note">🆕 Yeni sezon · Herkes sıfırdan başlar · Sıralama: <b>Net Kâr</b> (satış − satılan ürün maliyeti − kampanya gideri)</div>' +
+        (top ? '<div class="sim-lead-champ">👑 #1 Lider: <b>' + top.name + '</b> · <span>' + fmtProfit(top.profit ?? 0) + '</span></div>' : '') +
         '<div class="sim-lead-body">' + listHtml + '</div>' +
-        '<div class="sim-foot"><small style="margin-right:auto;color:#475569;font-weight:700">Senin Toplam Kazancın: ' + fmtTL(this.state.totalEarned) + '</small><button class="sim-primary" id="simLeadOk">Kapat</button></div>' +
+        '<div class="sim-foot"><small style="margin-right:auto;color:#475569;font-weight:700">Senin Net Kârın: ' + fmtProfit(this.state.netProfit ?? 0) + ' · Ciro: ' + fmtTL(this.state.totalEarned ?? 0) + '</small><button class="sim-primary" id="simLeadOk">Kapat</button></div>' +
       '</div>';
     this.leaderEl.classList.remove('hide');
     this.leaderEl.querySelector('#simLeadClose')!.addEventListener('click', () => this.closeAllModals());
@@ -715,7 +747,7 @@ export class SupermarketSim {
     this.pcEl.innerHTML = `
       <div class="sim-card sim-pc-card">
         <div class="sim-head sim-os-head">
-          <div><b>🖥️ PehlivanOS</b> <small>Bakiye: ${fmtTL(this.state.balance)}</small></div>
+          <div><b>🖥️ PehlivanOS</b> <small>Bakiye: ${fmtTL(this.state.balance)} · Net Kâr: ${fmtProfit(this.state.netProfit ?? 0)}</small></div>
           <div class="sim-tabs">
             <button class="${this.pcTab === 'order' ? 'on' : ''}" data-tab="order">📦 Market</button>
             <button class="${this.pcTab === 'campaign' ? 'on' : ''}" data-tab="campaign">📣 Kampanya</button>
@@ -1051,6 +1083,10 @@ export class SupermarketSim {
     this.state.balance = roundHalf(this.state.balance + total);
     this.state.stats.sales = roundHalf(this.state.stats.sales + total);
     this.state.totalEarned = roundHalf((this.state.totalEarned ?? 0) + total);
+    let cp = 0;
+    for (const it of c.basket) { const prod = SIM_PRODUCTS.find(p => p.id === it.productId); cp += it.price - (prod?.cost ?? 0); }
+    this.state.netProfit = r2((this.state.netProfit ?? 0) + cp);
+    this.state.itemsSold = (this.state.itemsSold ?? 0) + c.basket.length;
     this.state.stats.customers++;
     this.deps.onEarn?.(this.state.totalEarned);
     this.addStoreXp(20);
