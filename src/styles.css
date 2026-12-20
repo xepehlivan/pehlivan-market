@@ -430,7 +430,8 @@ body.mobile.landscape #ticker{bottom:calc(70px + var(--sab, 0px));left:calc(130p
   border: 1px solid #cbd5e1; background: #fff; color: #1e293b; border-radius: 8px;
   padding: 5px 10px; font-size: 12px; font-weight: 700; cursor: pointer;
 }
-.cc-pill.on { background: #2563eb; color: #fff; border-color: #1d4ed8; }
+.cc-pill:hover, .cc-pill:focus { background: #eff6ff; color: #0f172a; border-color: #2563eb; }
+.cc-pill.on, .cc-pill.on:hover, .cc-pill.on:focus { background: #2563eb !important; color: #fff !important; border-color: #1d4ed8 !important; }
 .cc-swatches { display: flex; flex-wrap: wrap; gap: 6px; }
 .cc-sw {
   width: 26px; height: 26px; border-radius: 50%; border: 2px solid #cbd5e1; cursor: pointer;
