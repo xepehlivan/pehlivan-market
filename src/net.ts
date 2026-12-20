@@ -1,8 +1,9 @@
+import type { CharConfig } from './charConfig';
 import { createClient, type SupabaseClient, type RealtimeChannel } from '@supabase/supabase-js';
 import { type PlayerData, rankOf, today, colorFor } from './data';
 
 export interface PosMsg { id: string; x: number; y: number; z: number; ry: number; s: number; w: number; t: string }
-export interface PresenceMeta { id: string; name: string; rank: string; color: string; points: number; at: number }
+export interface PresenceMeta { id: string; name: string; rank: string; color: string; points: number; at: number; char?: CharConfig }
 export type NetMode = 'offline' | 'online';
 export type ConnState = 'connecting' | 'connected' | 'disconnected' | 'offline';
 export interface NetHandlers {

@@ -1,3 +1,4 @@
+import { CharCreator } from './charCreator';
 import { SupermarketSim } from './sim';
 import './styles.css';
 import * as THREE from 'three';
@@ -111,7 +112,7 @@ function peerFor(id: string) {
     const row = players.get(id), meta = online.find(o => o.id === id);
     const color = meta?.color ?? row?.color ?? '#3a86ff';
     const av = new Avatar({ shirt: color, cap: color, skin: ['#e9b48f', '#c98f6c', '#f1c9a5', '#a8714f'][id.length % 4], name: meta?.name ?? row?.name ?? id, rank: meta?.rank ?? rankOf(row?.points ?? 0).rank.name, rankColor: rankOf(meta?.points ?? row?.points ?? 0).rank.color });
-    scene.add(av.group); p = { av, buf: [], meta, last: performance.now(), task: '' }; peers.set(id, p);
+    if (meta?.char) av.setCustom(meta.char); scene.add(av.group); p = { av, buf: [], meta, last: performance.now(), task: '' }; peers.set(id, p);
   }
   return p;
 }
@@ -129,7 +130,7 @@ function syncPeers() {
     // Konum yayını gelene dek son kayıtlı konumdan avatar oluştur (hareketsiz oyuncu da görünsün).
     let p = peers.get(o.id);
     if (!p) { const row = players.get(o.id); if (row?.pos) { p = peerFor(o.id); p.av.group.position.set(row.pos.x, 0, row.pos.z); p.av.group.rotation.y = row.pos.ry; } }
-    if (p) { p.meta = o; const r = rankOf(o.points); p.av.setPlate(o.name, r.rank.name, r.rank.color); } }
+    if (p) { p.meta = o; const r = rankOf(o.points); p.av.setPlate(o.name, r.rank.name, r.rank.color); if (o.char && JSON.stringify(p.av.getCustom()) !== JSON.stringify(o.char)) p.av.setCustom(o.char); } }
   for (const [id, p] of peers) if (!ids.has(id)) { p.av.dispose(); peers.delete(id); }
 }
 const INTERP = 140;
@@ -371,7 +372,8 @@ function exitVehicle(kicked = false) {
   v.v = 0; v.driver = null; plateFor(v, ''); if (!kicked) sendVeh(v, '');
   const side = [[1.9, .6], [-1.9, .6], [0, -v.len / 2 - 1.2], [0, v.len / 2 + 1.2]];
   for (const [ox, oz] of side) { const x = v.x + Math.cos(v.h) * ox + Math.sin(v.h) * oz, z = v.z - Math.sin(v.h) * ox + Math.cos(v.h) * oz; if (!world.blocked(x, z, .4)) { P.set(x, 0, z); break; } }
-  world.collide(P); hero.group.visible = true; audio.play('door'); persist(true);
+  world.collide(P); hero.setCustom(charCreator.reloadForPlayer(me.id));
+  hero.group.visible = true; audio.play('door'); persist(true);
 }
 // ---------- Kazalar: tutanak, yaya, polis ----------
 let pedHits = 0, starLvl = 0, lastHitAt = 0, licenseUntil = 0, tutOpen = false;
@@ -756,8 +758,27 @@ addEventListener('keydown', e => { if (!me || e.repeat) return; const t = e.targ
 $('dH').addEventListener('pointerdown', e => { e.preventDefault(); horn(); });
 $('dRadio').addEventListener('pointerdown', e => { e.preventDefault(); radioNext(); });
 const sim = new SupermarketSim({ scene, world, audio, heroGroup: hero.group, P, getZone: () => zone, toast, confetti });
+const charCreator = new CharCreator({
+  getPlayerKey: () => {
+    if (me) return me.id;
+    const raw = ($('nameInput') as HTMLInputElement)?.value?.trim();
+    return raw ? keyOf(raw) : undefined;
+  },
+  onSave: cfg => {
+    hero.setCustom(cfg);
+    if (me) {
+      net.updateMeta(metaOf());
+      toast('🎨 Karakterin güncellendi!', 2000);
+    }
+  },
+});
+charCreator.updateLoginBadge();
+hero.setCustom(charCreator.current);
+document.getElementById('btnLoginChar')?.addEventListener('click', () => { audio.play('click'); charCreator.open(); });
+document.getElementById('simCharBtn')?.addEventListener('click', () => { audio.play('click'); charCreator.open(); });
+
 function interact() {
-  if (!me || talking || fading || callOpen || tutOpen || catQ.popup || aptPinOpen || sim.modalOpen) return;
+  if (!me || talking || fading || callOpen || tutOpen || catQ.popup || aptPinOpen || sim.modalOpen || charCreator.isOpen) return;
   if (nearAptDoor()) { openAptPin(); return; }
   if (nearDepoEntry()) { enterDepo(); return; }
   if (nearDepoExit()) { exitDepo(); return; }
@@ -774,7 +795,7 @@ function interact() {
   const hp = nearHelp(); if (hp && !helpJob) { helpJob = { id: hp.id, t: 0 }; audio.play('click'); }
 }
 function emote(e: string) { if (!me) return; hero.showEmote(e); net.sendEmote(me.id, e); audio.play('emote'); }
-function metaOf(): PresenceMeta { const r = rankOf(me!.points); return { id: me!.id, name: me!.name, rank: r.rank.name, color: me!.color, points: me!.points, at: Date.now() }; }
+function metaOf(): PresenceMeta { const r = rankOf(me!.points); return { id: me!.id, name: me!.name, rank: r.rank.name, color: me!.color, points: me!.points, at: Date.now(), char: charCreator.current }; }
 
 // ---------- UI ----------
 function toast(m: string, ms = 2600, big = false) {
@@ -1218,4 +1239,4 @@ async function checkVersion() {
 void checkVersion(); setInterval(checkVersion, 90000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) void checkVersion(); });
 requestAnimationFrame(loop);
-(window as unknown as { __pm: unknown }).__pm = { sim: sim.debug, get bbq() { return bbqState; }, get aptPinOpen() { return aptPinOpen; },  audio, ambience,  catQ, VET,  life,  get ms() { return ms; }, startMission, missionFor, callBoss, crash, callPolice, npcs, get police() { return police; }, get tutOpen() { return tutOpen; }, setClock: (c: number | null) => { clockOverride = c; dayT = 0; }, resetCd: () => { crashCd = 0; }, addXp, spawnKid, get kid() { return kid; }, traffic, scene, get zone() { return zone; }, get fading() { return fading; }, passDoor, DOORS, nearDoor, world, players, peers, get me() { return me; }, P, vehicles, get driving() { return driving; }, custs, locals, enterVehicle, exitVehicle, talk, drv, renderer, composer, bloomPass, get yaw() { return yaw; }, set yaw(v: number) { yaw = v; }, set pitch(v: number) { pitch = v; } };
+(window as unknown as { __pm: unknown }).__pm = { sim: sim.debug, charCreator: charCreator.debug, hero, get bbq() { return bbqState; }, get aptPinOpen() { return aptPinOpen; },  audio, ambience,  catQ, VET,  life,  get ms() { return ms; }, startMission, missionFor, callBoss, crash, callPolice, npcs, get police() { return police; }, get tutOpen() { return tutOpen; }, setClock: (c: number | null) => { clockOverride = c; dayT = 0; }, resetCd: () => { crashCd = 0; }, addXp, spawnKid, get kid() { return kid; }, traffic, scene, get zone() { return zone; }, get fading() { return fading; }, passDoor, DOORS, nearDoor, world, players, peers, get me() { return me; }, P, vehicles, get driving() { return driving; }, custs, locals, enterVehicle, exitVehicle, talk, drv, renderer, composer, bloomPass, get yaw() { return yaw; }, set yaw(v: number) { yaw = v; }, set pitch(v: number) { pitch = v; } };

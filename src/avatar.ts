@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mat } from './world';
 import { onChars, makeChar, hashStr, CHAR_RATIO, type CharInstance } from './chars';
+import type { CharConfig } from './charConfig';
 
 function plateTexture(name: string, rank: string, rankColor: string, you: boolean) {
   const c = document.createElement('canvas'), g = c.getContext('2d')!;
@@ -38,6 +39,8 @@ export class Avatar {
   /** aksesuarlar (sepet, baston, çanta): model gelince kol kemiğine taşınır */
   private extras: { m: THREE.Object3D; side: 'arm-left' | 'arm-right' }[] = [];
   private plateKey = '';
+  private customCfg: CharConfig | null = null;
+  private customParts: THREE.Object3D[] = [];
   /** el sallama (görev NPC'leri oyuncu yaklaşınca) */
   waving = false;
   constructor(o: AvatarOpts) {
@@ -69,8 +72,8 @@ export class Avatar {
   /** GLB karakter modeli geldiyse prosedürel gövdeyi gizle, modeli ekle (yüklenemezse prosedürel kalır; ona da el/ayak eklenir) */
   private useModel() {
     if (this.ch) return;
-    const o = this.o; const v = o.variant ?? (o.apron !== false && !o.name ? 13 : hashStr(o.name ?? String(Math.random())) % 13);
-    const ch = makeChar(v, o.apron !== false); if (!ch) return;
+    const o = this.o; const v = this.customCfg ? this.customCfg.variant : (o.variant ?? (o.apron !== false && !o.name ? 13 : hashStr(o.name ?? String(Math.random())) % 13));
+    const ch = makeChar(v, this.customCfg ? false : o.apron !== false); if (!ch) return;
     this.ch = ch;
     if (o.kid) ch.root.scale.multiplyScalar(.66);
     this.root.visible = false;
@@ -80,6 +83,7 @@ export class Avatar {
     for (const e of this.extras) { const bone = ch.bones[e.side]; if (!bone) continue; bone.add(e.m); e.m.position.set(0, -.2, .03); e.m.scale.setScalar(CHAR_RATIO / 2.66);  // aksesuar boyu karakterle birlikte küçülür
       e.m.visible = true; }
     if (this.plate) this.plate.position.y = (o.kid ? 1.75 : 2.25) * CHAR_RATIO;
+    if (this.customCfg) this.applyCustomParts();
     this.play('idle');
   }
   private play(n: string) {
@@ -87,6 +91,141 @@ export class Avatar {
     const prev = ch.actions[this.cur]; a.reset().play(); if (prev) { a.crossFadeFrom(prev, .18, false); }
     this.cur = n;
   }
+
+  getCustom(): CharConfig | null { return this.customCfg; }
+
+  setCustom(cfg: CharConfig) {
+    const prevVariant = this.customCfg?.variant;
+    this.customCfg = { ...cfg };
+    this.o.variant = cfg.variant;
+    this.o.kid = cfg.size === 'kid';
+    if (this.ch) {
+      if (prevVariant !== cfg.variant) {
+        this.clearCustomParts();
+        this.ch.mixer.stopAllAction();
+        this.group.remove(this.ch.root);
+        this.ch = null;
+        this.cur = '';
+        this.useModel();
+      } else {
+        this.applyCustomParts();
+      }
+    } else {
+      // Procedural fallback before GLB arrives
+      this.root.scale.setScalar(cfg.size === 'kid' ? 0.82 : 1.0);
+    }
+  }
+
+  private clearCustomParts() {
+    for (const p of this.customParts) {
+      p.parent?.remove(p);
+      p.traverse(o => {
+        if ((o as THREE.Mesh).isMesh) {
+          const m = o as THREE.Mesh;
+          m.geometry?.dispose();
+          if (Array.isArray(m.material)) m.material.forEach(x => x.dispose());
+          else m.material?.dispose();
+        }
+      });
+    }
+    this.customParts = [];
+  }
+
+  private applyCustomParts() {
+    const ch = this.ch, cfg = this.customCfg;
+    if (!ch || !cfg) return;
+    this.clearCustomParts();
+
+    const baseScale = 2.05 * (cfg.size === 'kid' ? 0.82 : 1.0);
+    ch.root.scale.setScalar(baseScale);
+    if (this.plate) this.plate.position.y = (cfg.size === 'kid' ? 1.9 : 2.25) * CHAR_RATIO;
+
+    const topMat = new THREE.MeshStandardMaterial({ color: cfg.topColor, roughness: 0.72 });
+    const botMat = new THREE.MeshStandardMaterial({ color: cfg.bottomColor, roughness: 0.8 });
+
+    const torso = ch.bones['torso'];
+    const head = ch.bones['head'];
+    const legL = ch.bones['leg-left'];
+    const legR = ch.bones['leg-right'];
+
+    // 1. Outfit color accents: crisp layered vest/jacket + collar on torso
+    if (torso) {
+      const vest = new THREE.Group();
+      const front = new THREE.Mesh(new THREE.BoxGeometry(0.175, 0.175, 0.155), topMat);
+      front.position.set(0, 0.095, 0.002);
+      const belt = new THREE.Mesh(new THREE.BoxGeometry(0.182, 0.038, 0.162), botMat);
+      belt.position.set(0, 0.012, 0.002);
+      vest.add(front, belt);
+      torso.add(vest);
+      this.customParts.push(vest);
+    }
+
+    // 2. Bottom color accents on legs (trouser wraps)
+    for (const lg of [legL, legR]) {
+      if (!lg) continue;
+      const wrap = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.115, 0.092), botMat);
+      wrap.position.set(0, -0.055, 0);
+      lg.add(wrap);
+      this.customParts.push(wrap);
+    }
+
+    // 3. Accessories
+    if (cfg.accessory === 'cap' && head) {
+      const g = new THREE.Group();
+      const dome = new THREE.Mesh(new THREE.CylinderGeometry(0.118, 0.125, 0.075, 16), topMat);
+      dome.position.set(0, 0.215, 0);
+      const brim = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.018, 0.11), topMat);
+      brim.position.set(0, 0.185, 0.11);
+      g.add(dome, brim);
+      head.add(g);
+      this.customParts.push(g);
+    } else if (cfg.accessory === 'glasses' && head) {
+      const g = new THREE.Group();
+      const dark = new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.2, metalness: 0.4 });
+      const l = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.042, 0.02), dark); l.position.set(-0.048, 0.115, 0.118);
+      const r = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.042, 0.02), dark); r.position.set(0.048, 0.115, 0.118);
+      const br = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.014, 0.02), dark); br.position.set(0, 0.122, 0.118);
+      g.add(l, r, br);
+      head.add(g);
+      this.customParts.push(g);
+    } else if (cfg.accessory === 'backpack' && torso) {
+      const g = new THREE.Group();
+      const pack = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.19, 0.085), botMat);
+      pack.position.set(0, 0.105, -0.115);
+      const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.085, 0.025), topMat);
+      pocket.position.set(0, 0.065, -0.162);
+      g.add(pack, pocket);
+      torso.add(g);
+      this.customParts.push(g);
+    } else if (cfg.accessory === 'apron' && torso) {
+      const g = new THREE.Group();
+      const apMat = new THREE.MeshStandardMaterial({ color: '#c8202f', roughness: 0.78 });
+      const skirt = new THREE.Mesh(new THREE.BoxGeometry(0.165, 0.18, 0.018), apMat);
+      skirt.position.set(0, 0.045, 0.092);
+      const bib = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.08, 0.018), apMat);
+      bib.position.set(0, 0.155, 0.086);
+      const badge = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.022, 0.008), new THREE.MeshStandardMaterial({ color: '#ffcf1f' }));
+      badge.position.set(0.02, 0.155, 0.098);
+      g.add(skirt, bib, badge);
+      torso.add(g);
+      this.customParts.push(g);
+    } else if (cfg.accessory === 'crown' && head) {
+      const g = new THREE.Group();
+      const gold = new THREE.MeshStandardMaterial({ color: '#facc15', roughness: 0.25, metalness: 0.7 });
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.105, 0.045, 14), gold);
+      band.position.set(0, 0.225, 0);
+      g.add(band);
+      for (let i = 0; i < 5; i++) {
+        const ang = (i / 5) * Math.PI * 2;
+        const tip = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.065, 4), gold);
+        tip.position.set(Math.sin(ang) * 0.088, 0.275, Math.cos(ang) * 0.088);
+        g.add(tip);
+      }
+      head.add(g);
+      this.customParts.push(g);
+    }
+  }
+
   setPlate(name: string, rank: string, color: string, you = false) {
     const key = name + rank + color + you; if (key === this.plateKey) return; this.plateKey = key;
     if (this.plate) { this.group.remove(this.plate); this.plate.material.map?.dispose(); this.plate.material.dispose(); }

@@ -300,6 +300,7 @@ export class SupermarketSim {
       <div class="sim-chip sim-bal" id="simBal">₺1.250,00</div>
       <div class="sim-chip sim-lvl"><span id="simLvl">Sv. 1</span><i class="sim-xpbar"><b id="simXpFill"></b></i></div>
       <div class="sim-chip sim-clk" id="simClk">Gün 1 · 08:00</div>
+      <button class="sim-btn-char" id="simCharBtn" title="Karakterini Düzenle">🎨 Karakter</button>
       <button class="sim-btn-open" id="simOpenBtn">🔴 KAPALI</button>
       <button class="sim-btn-day" id="simDayBtn" title="Günü Bitir">🌙 Günü Bitir</button>
     `;
