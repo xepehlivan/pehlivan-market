@@ -260,7 +260,7 @@ body.mobile.landscape #ticker{bottom:calc(70px + var(--sab, 0px));left:calc(130p
 /* ===== Supermarket Simulator HUD & Modals (MO-25) ===== */
 #panel, #objBox, #btnPanel { display: none !important; }
 .sim-hud {
-  position: fixed; top: 10px; right: 10px; z-index: 42;
+  position: fixed; top: 54px; right: 10px; z-index: 42;
   display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end;
   max-width: 72vw; font-family: system-ui, -apple-system, sans-serif;
 }
@@ -371,7 +371,7 @@ body.mobile.landscape #ticker{bottom:calc(70px + var(--sab, 0px));left:calc(130p
 .sim-bills button { background: #0f766e; color: #fff; border: 0; border-radius: 7px; padding: 8px 4px; font-weight: 800; font-size: 12px; cursor: pointer; }
 
 @media (max-width: 900px) {
-  .sim-hud { top: 6px; right: 6px; gap: 4px; }
+  .sim-hud { top: 44px; right: 6px; gap: 4px; }
   .sim-chip, .sim-btn-open, .sim-btn-day { padding: 4px 7px; font-size: 11px; }
   .sim-card { max-height: 94vh; }
   .sim-prod-grid { grid-template-columns: repeat(2, 1fr); gap: 6px; }
