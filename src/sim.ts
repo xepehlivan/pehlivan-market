@@ -60,8 +60,14 @@ interface BasketItem {
   scanned: boolean;
 }
 
+const MALE_NAMES = ['Ahmet','Mehmet','Ali','Mustafa','Emre','Kerem','Burak','Yusuf','Hasan','Hüseyin','Can','Mert','Ömer','Kaan','Eren','Tarık','Serkan','Volkan'];
+const FEMALE_NAMES = ['Ayşe','Fatma','Zeynep','Elif','Merve','Selin','Defne','Büşra','Esra','Gamze','Melis','Ceren','Naz','Seda','Sibel','Yasemin','Hande','İrem'];
+
 interface SimCustomer {
   id: number;
+  name: string;
+  gender: 'male' | 'female';
+  variant: number;
   av: Avatar;
   x: number;
   z: number;
@@ -377,11 +383,16 @@ export class SupermarketSim {
     }
     this.state.open = !this.state.open;
     this.refreshOpenSign();
+    if (!this.state.open) {
+      if (this.checkoutCust) { this.checkoutCust = null; this.cashierEl.classList.add('hide'); }
+      for (const c of this.customers) { c.state = 'leave'; }
+    } else {
+      this.spawnT = 1.0;
+    }
     this.saveState();
     this.renderHud();
     this.deps.audio.play('click');
-    this.deps.toast(this.state.open ? '🟢 Mağaza AÇILDI! Müşteriler geliyor…' : '🔴 Mağaza KAPANDI.', 2400, true);
-    if (this.state.open) this.spawnT = 1.0;
+    this.deps.toast(this.state.open ? '🟢 Mağaza AÇILDI! Müşteriler geliyor…' : '🔴 Mağaza KAPANDI — müşteriler çıkıyor.', 2400, true);
     if (this.pcOpen) this.renderPc();
   }
 
@@ -653,11 +664,19 @@ export class SupermarketSim {
     const shirts = ['#2563eb', '#e11d48', '#059669', '#d97706', '#7c3aed', '#0891b2'];
     const pants = ['#1e293b', '#334155', '#4b5563', '#3f3f46'];
     const id = this.nextCustId++;
+    const isFemale = id % 2 === 1;
+    const gender: 'male' | 'female' = isFemale ? 'female' : 'male';
+    const variant = isFemale ? (7 + (id % 6)) : (id % 7);
+    const name = isFemale ? FEMALE_NAMES[id % FEMALE_NAMES.length] : MALE_NAMES[id % MALE_NAMES.length];
     const av = new Avatar({
       shirt: shirts[id % shirts.length],
       pants: pants[id % pants.length],
       skin: skins[id % skins.length],
       noCap: true,
+      variant,
+      name,
+      rank: 'Müşteri',
+      rankColor: isFemale ? '#fbcfe8' : '#bfdbfe',
     });
     const useLeft = id % 2 === 0;
     const sx = useLeft ? -12.4 : 8.8, sz = 8.4;
@@ -678,7 +697,7 @@ export class SupermarketSim {
       if (!targets.includes(pick.id)) targets.push(pick.id);
     }
     const cust: SimCustomer = {
-      id, av, x: sx, z: sz, state: 'browse', targets, targetIdx: 0, waitT: 0,
+      id, name, gender, variant, av, x: sx, z: sz, state: 'browse', targets, targetIdx: 0, waitT: 0,
       basket: [], payMethod: id % 2 === 0 ? 'card' : 'cash', cashGiven: 0, bagMesh: bag, exitX: sx,
     };
     this.customers.push(cust);
@@ -756,6 +775,7 @@ export class SupermarketSim {
           continue;
         }
       } else if (c.state === 'leave') {
+        spd = 3.2;
         tx = c.exitX; tz = 9.0;
         if (Math.hypot(tx - c.x, tz - c.z) < 0.7) {
           this.custGroup.remove(c.av.group);
@@ -888,7 +908,7 @@ export class SupermarketSim {
 
     this.cashierEl.innerHTML = `
       <div class="sim-card sim-cashier-card">
-        <div class="sim-head sim-os-head"><b>🧾 Kasa · Müşteri #${c.id} (${c.payMethod === 'card' ? '💳 Kart' : '💵 Nakit'})</b><button id="simCsClose">✕</button></div>
+        <div class="sim-head sim-os-head"><b>🧾 Kasa · ${c.name} (${c.payMethod === 'card' ? '💳 Kart' : '💵 Nakit'})</b><button id="simCsClose">✕</button></div>
         <div class="sim-cs-body">
           <div class="sim-basket">
             <div class="sim-bhead"><span>Sepetteki Ürünler</span><b>Okutulan: ${fmtTL(scannedTot)}</b></div>
@@ -1003,6 +1023,8 @@ export class SupermarketSim {
         if (this.state.clockMin === 1260) {
           this.state.open = false;
           this.refreshOpenSign();
+          if (this.checkoutCust) { this.checkoutCust = null; this.cashierEl.classList.add('hide'); }
+          for (const c of this.customers) c.state = 'leave';
           this.deps.toast('🌙 Saat 21:00 — Mağaza kapandı! Günü Bitir ile raporu gör.', 3400, true);
         }
         this.renderHud();
@@ -1027,7 +1049,8 @@ export class SupermarketSim {
       boxesCount: this.boxes.length,
       carried: this.carried,
       customersCount: this.customers.length,
-      queueCount: this.customers.filter(c => c.state === 'queue').length,
+      get queueCount() { return 0; },
+      getCustomers: () => this.customers.map(c => ({ id: c.id, name: c.name, gender: c.gender, variant: c.variant, state: c.state })),
       openPc: (t?: 'order' | 'manage') => this.openPc(t),
       addToCart: (id: string, d?: number) => this.addToCart(id, d),
       placeOrder: () => this.placeOrder(),

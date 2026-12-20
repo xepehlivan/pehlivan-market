@@ -73,7 +73,7 @@ export interface Cat { g: THREE.Group; hurt: boolean; brave: boolean; carry: boo
 export interface LifeCtx { px: number; pz: number; driving: Vehicle | null; outside: boolean; foot: number }
 
 export class Life {
-  peds: Ped[] = []; movers: Mover[] = []; target = 100; stats = { upd: 0, n: 0, max: 0 };
+  peds: Ped[] = []; movers: Mover[] = []; target = 26; stats = { upd: 0, n: 0, max: 0 };
   group = new THREE.Group(); private parts: Record<string, THREE.InstancedMesh> = {};
   private bubs: Bub[] = []; private sets = new Set<string>(); private pigeons: Pigeon[] = []; cats: Cat[] = []; private evT = 25; private busT = 12; private fillBoost = 3;
   private ball: THREE.Mesh; private ballT = 0; private ballP = { x: 0, z: 0, tx: 0, tz: 0, sx: 0, sz: 0 }; private pigM!: THREE.InstancedMesh; private wingM!: THREE.InstancedMesh;

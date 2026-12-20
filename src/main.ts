@@ -155,21 +155,20 @@ function updatePeers(dt: number) {
 // ---------- NPC'ler ----------
 // görev / teslimat noktalarında bekleyen kişiler
 const locals = new Locals(scene, world);
-locals.addAtCurb('Ayşe Teyze', '🏠 Siparişini bekliyor', -105.2, -33, { shirt: '#7b3f61', scarf: '#e9d5ff', cane: true, bag: '#e76f51', skin: '#f1c9a5', pants: '#5b4b6b' }, '#ffb4d9');
-locals.add('Halcı Rıza Amca', '🥬 Hal esnafı', 197, -63.6, Math.PI, { shirt: '#2f855a', cap: '#5b3a1e', apron: true, apronColor: '#8b5a2b', skin: '#c98f6c' }, '#9ae6b4');
-locals.add('Toptancı Kemal Abi', '📦 Toptancı', 364.5, -360.6, Math.atan2(3.5, 5.6), { shirt: '#f08a00', cap: '#333333', skin: '#e0ac85' }, '#fbd38d');
-locals.add('Pompacı Yusuf Abi', '⛽ Pompacı', 255.5, -389, -Math.PI / 2, { shirt: '#d7263d', cap: '#d7263d', apron: true, apronColor: '#ffcf1f' }, '#ffcf1f');
-locals.add('Hasan Amca', '💧 Su bekliyor', 243.4, -376.4, Math.PI / 2, { shirt: '#5b7083', cap: '#3d3d3d', cane: true, skin: '#e9b48f' }, '#bfdbfe');
-locals.add('Veteriner Elif Hanım', '🐾 Veteriner', 195.8, 343.3, Math.atan2(-.93, -.38), { shirt: '#ffffff', noCap: true, hair: '#3b2a20', pants: '#4a6fa5' }, '#99f6e4');
-locals.add('Veznedar Selin', '🏦 Banka', 147.8, 240.5, Math.PI, { shirt: '#0b4ea2', noCap: true, hair: '#2b1d14', pants: '#1f2937' }, '#bfdbfe');
-locals.add('Kargocu Murat', '📦 Kargo', 157.8, 240.5, Math.PI, { shirt: '#e0303f', cap: '#e0303f' }, '#fecaca');
-locals.add('PTT Memuru Ahmet', '✉️ PTT', 167.8, 240.5, Math.PI, { shirt: '#f2b705', cap: '#1d2124' }, '#fde68a');
+locals.addAtCurb('Ayşe Teyze', '🏠 Siparişini bekliyor', -105.2, -33, { shirt: '#7b3f61', scarf: '#e9d5ff', cane: true, bag: '#e76f51', skin: '#f1c9a5', pants: '#5b4b6b', variant: 7 }, '#ffb4d9');
+locals.add('Halcı Rıza Amca', '🥬 Hal esnafı', 197, -63.6, Math.PI, { shirt: '#2f855a', cap: '#5b3a1e', apron: true, apronColor: '#8b5a2b', skin: '#c98f6c', variant: 0 }, '#9ae6b4');
+locals.add('Toptancı Kemal Abi', '📦 Toptancı', 364.5, -360.6, Math.atan2(3.5, 5.6), { shirt: '#f08a00', cap: '#333333', skin: '#e0ac85', variant: 1 }, '#fbd38d');
+locals.add('Pompacı Yusuf Abi', '⛽ Pompacı', 255.5, -389, -Math.PI / 2, { shirt: '#d7263d', cap: '#d7263d', apron: true, apronColor: '#ffcf1f', variant: 2 }, '#ffcf1f');
+locals.add('Hasan Amca', '💧 Su bekliyor', 243.4, -376.4, Math.PI / 2, { shirt: '#5b7083', cap: '#3d3d3d', cane: true, skin: '#e9b48f', variant: 3 }, '#bfdbfe');
+locals.add('Veteriner Elif Hanım', '🐾 Veteriner', 195.8, 343.3, Math.atan2(-.93, -.38), { shirt: '#ffffff', noCap: true, hair: '#3b2a20', pants: '#4a6fa5', variant: 8 }, '#99f6e4');
+locals.add('Veznedar Selin', '🏦 Banka', 147.8, 240.5, Math.PI, { shirt: '#0b4ea2', noCap: true, hair: '#2b1d14', pants: '#1f2937', variant: 9 }, '#bfdbfe');
+locals.add('Kargocu Murat', '📦 Kargo', 157.8, 240.5, Math.PI, { shirt: '#e0303f', cap: '#e0303f', variant: 4 }, '#fecaca');
+locals.add('PTT Memuru Ahmet', '✉️ PTT', 167.8, 240.5, Math.PI, { shirt: '#f2b705', cap: '#1d2124', variant: 5 }, '#fde68a');
 void STATION_STOP;
 const npcs: Npc[] = [];
 const shirts = ['#3a86ff', '#ff006e', '#8338ec', '#06d6a0', '#fb8500', '#118ab2', '#e9c46a', '#6d4c41'];
 const inside: [number, number][] = [[-4, 4], [-4, -7], [0, -7], [0, 3.8], [4, 3.8], [4, -7], [-8.4, -7], [-8.4, 3]];
-for (let i = 0; i < 3; i++) npcs.push(new Npc(i % 2 ? [...inside].reverse() : inside, { shirt: shirts[i], cap: '#333', apron: false, basket: true, skin: ['#c98f6c', '#f1c9a5', '#e9b48f'][i] }, 1.1, scene));
-for (let i = 3; i < 6; i++) npcs.push(new Npc(i % 2 ? [...inside].reverse() : inside, { shirt: shirts[i + 2], cap: '#333', apron: false, basket: i % 2 === 0, skin: ['#c98f6c', '#f1c9a5', '#e9b48f', '#a8714f'][i % 4] }, .9 + i * .1, scene));
+void shirts; void inside; // MO-26: eski sabit iç NPC'ler kaldırıldı; müşteriler yalnız sim.ts ile AÇIK iken gelir
 
 // ---------- Kapı geçişi: iç / dış bölge ----------
 type Zone = 'in' | 'out' | 'apt' | 'depo';
@@ -177,7 +176,17 @@ const zoneOf = (x: number, z: number): Zone => isInsideMarket(x, z) ? 'in' : 'ou
 let zone: Zone = 'out', fading = false, snapCam = true, doorCd = 0;
 // ---------- Apartman şifreli girişi (493) ve çatı mangalı ----------
 const APT_PIN = '493';
-let aptPinOpen = false, aptPinVal = '';
+let aptPinOpen = false, aptPinVal = '', aptPinVerified = false;
+function syncZoneVis() {
+  const inZone = !!(me && zone === 'in');
+  const inApt = !!(me && zone === 'apt');
+  const inDepo = !!(me && zone === 'depo');
+  world.depoGroup.visible = inDepo;
+  world.aptGroup.visible = inApt;
+  world.marketUpper.visible = !(inZone || inApt || inDepo);
+  world.setInside(inZone);
+  world.interiorGroup.visible = inZone;
+}
 type BbqState = 'off' | 'lit' | 'cooking' | 'ready';
 let bbqState: BbqState = 'off', bbqProg = 0;
 function nearAptDoor(r = 2.2) { return !driving && zone === 'out' && Math.hypot(P.x - APT_DOOR.outX, P.z - APT_DOOR.outZ) < r; }
@@ -198,15 +207,14 @@ function depoFade(to: () => void) {
 function enterDepo() {
   depoFade(() => {
     P.set((DEPO_STAIR.x0 + DEPO_STAIR.x1) / 2, 0, DEPO_STAIR.zTop + .55);
-    hero.group.rotation.y = Math.PI; yaw = 0; pitch = .35; zone = 'depo';
+    hero.group.rotation.y = Math.PI; yaw = 0; pitch = .35; zone = 'depo'; syncZoneVis();
     toast('📦 Alt kat depoya indin — merdivenden aşağı yürü!', 2800, true);
   });
 }
 function exitDepo() {
   depoFade(() => {
     P.set(DEPO_ENTRY.backX, 0, DEPO_ENTRY.backZ);
-    hero.group.rotation.y = 0; yaw = Math.PI; pitch = .45; zone = 'in';
-    world.depoGroup.visible = false;
+    hero.group.rotation.y = 0; yaw = Math.PI; pitch = .45; zone = 'in'; syncZoneVis();
     persist(true);
   });
 }
@@ -223,13 +231,14 @@ function openAptPin() {
 }
 function closeAptPin() { aptPinOpen = false; $('aptPin').classList.add('hide'); }
 function enterApt() {
-  if (fading || !me || driving) return;
+  if (fading || !me || driving || !aptPinVerified) return;
+  aptPinVerified = false;
   fading = true; working = null; doorCd = 1.2;
   const f = $('fade'); f.classList.remove('out'); f.classList.add('on'); audio.play('door');
   setTimeout(() => {
     world.resetAptFloor();
     P.set(0.5, 0, 5.0);
-    hero.group.rotation.y = Math.PI; yaw = 0; pitch = 0.25; zone = 'apt'; snapCam = true; heroSpeed = 0; forcePos = true;
+    hero.group.rotation.y = Math.PI; yaw = 0; pitch = 0.25; zone = 'apt'; syncZoneVis(); snapCam = true; heroSpeed = 0; forcePos = true;
     for (const k in keys) keys[k] = false; joy = { x: 0, y: 0, full: false };
     toast('🔓 Şifre doğru! Pehlivan Apartmanı girişindesin — merdivenle 4. kata çıkabilir, dairelere girebilirsin 🏠', 4200, true);
     routeKey = '';
@@ -242,7 +251,7 @@ function exitApt() {
   const f = $('fade'); f.classList.remove('out'); f.classList.add('on'); audio.play('door');
   setTimeout(() => {
     P.set(APT_DOOR.outX + 0.4, 0, APT_DOOR.outZ);
-    hero.group.rotation.y = Math.PI / 2; yaw = -Math.PI / 2; pitch = 0.3; zone = 'out'; snapCam = true; heroSpeed = 0; forcePos = true;
+    hero.group.rotation.y = Math.PI / 2; yaw = -Math.PI / 2; pitch = 0.3; zone = 'out'; syncZoneVis(); snapCam = true; heroSpeed = 0; forcePos = true;
     for (const k in keys) keys[k] = false; joy = { x: 0, y: 0, full: false };
     persist(true); routeKey = '';
     setTimeout(() => { f.classList.add('out'); f.classList.remove('on'); setTimeout(() => { fading = false; }, 150); }, 140);
@@ -253,7 +262,7 @@ function pressAptPin(k: string) {
   if (k === 'clear') { aptPinVal = ''; audio.play('click'); renderPin(); return; }
   if (k === 'back') { aptPinVal = aptPinVal.slice(0, -1); audio.play('click'); renderPin(); return; }
   if (k === 'ok') {
-    if (aptPinVal === APT_PIN) { closeAptPin(); audio.play('done'); enterApt(); }
+    if (aptPinVal === APT_PIN) { aptPinVerified = true; closeAptPin(); audio.play('done'); enterApt(); }
     else {
       audio.play('error');
       const d = $('pinDisp'); d.classList.remove('err'); void d.offsetWidth; d.classList.add('err');
@@ -265,7 +274,7 @@ function pressAptPin(k: string) {
   }
   if (/^\d$/.test(k) && aptPinVal.length < 3) {
     aptPinVal += k; audio.play('click'); renderPin();
-    if (aptPinVal.length === 3 && aptPinVal === APT_PIN) { setTimeout(() => pressAptPin('ok'), 160); }
+    if (aptPinVal.length === 3) { setTimeout(() => pressAptPin('ok'), 180); }
   }
 }
 $('pinGrid').addEventListener('click', e => {
@@ -443,7 +452,7 @@ let talking: { c: Cust; step: number; total: number } | null = null;
 function syncCustomers() {
   const live = new Set(activeSlots());
   for (const k of live) if (!custs.has(k) && !custDone.has(k)) {
-    const o = custOf(k); const av = new Avatar({ shirt: o.shirt, cap: '#444', apron: false, skin: '#e0ac85', name: '😠 ' + o.name, rank: o.sc.title, rankColor: '#ffb4a2' });
+    const o = custOf(k); const av = new Avatar({ shirt: o.shirt, cap: '#444', apron: false, skin: '#e0ac85', variant: o.variant, name: '😠 ' + o.name, rank: o.sc.title, rankColor: '#ffb4a2' });
     av.group.position.set(o.spot[0], 0, o.spot[1]); scene.add(av.group); custs.set(k, { k, av, sc: o.sc, name: o.name, x: o.spot[0], z: o.spot[1], t: 0, leaving: 0 });
   }
   for (const [k, c] of custs) if (k >= 0 && (!live.has(k) || custDone.has(k)) && !c.leaving && talking?.c !== c) { c.av.dispose(); custs.delete(k); }
@@ -1119,12 +1128,9 @@ function loop(now: number) {
   const inZone = zone === 'in';
   const inApt = zone === 'apt';
   const inDepo = zone === 'depo';
-  world.depoGroup.visible = !!(me && inDepo); // bodrum depo yalnız içindeyken çizilir
   const onTerrace = inApt && P.y >= APT_TOP_Y - 0.5 && P.x < -2.2;
-  world.aptGroup.visible = !!(me && inApt); // apartman + çatı terası yalnız içindeyken çizilir (dışarıda 0 ekstra çağrı)
+  syncZoneVis();
   if (me) { ambience.setEnv(inZone || inDepo || (inApt && !onTerrace), world.night); ambience.update(); }
-  world.marketUpper.visible = !(me && (inZone || inApt || inDepo));
-  world.setInside(!!(me && inZone));
   if (!me) { intro += dt * .05; camPos.set(Math.sin(intro) * 46, 24, 12 + Math.cos(intro) * 46); if (camPos.z < 24) camPos.z = 24 + (24 - camPos.z) * .2; camera.position.lerp(camPos, .04); camera.lookAt(0, 4, 8); }
   else if (camMode === 'first') { hero.bodyVisible = false; hero.plateVisible = false; camera.position.set(P.x, P.y + 1.62, P.z); camera.lookAt(P.x + Math.sin(yaw + Math.PI) * Math.cos(pitch) * 10, P.y + 1.62 - Math.sin(pitch) * 10, P.z + Math.cos(yaw + Math.PI) * Math.cos(pitch) * 10); }
   else {
@@ -1239,4 +1245,4 @@ async function checkVersion() {
 void checkVersion(); setInterval(checkVersion, 90000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) void checkVersion(); });
 requestAnimationFrame(loop);
-(window as unknown as { __pm: unknown }).__pm = { sim: sim.debug, charCreator: charCreator.debug, hero, get bbq() { return bbqState; }, get aptPinOpen() { return aptPinOpen; },  audio, ambience,  catQ, VET,  life,  get ms() { return ms; }, startMission, missionFor, callBoss, crash, callPolice, npcs, get police() { return police; }, get tutOpen() { return tutOpen; }, setClock: (c: number | null) => { clockOverride = c; dayT = 0; }, resetCd: () => { crashCd = 0; }, addXp, spawnKid, get kid() { return kid; }, traffic, scene, get zone() { return zone; }, get fading() { return fading; }, passDoor, DOORS, nearDoor, world, players, peers, get me() { return me; }, P, vehicles, get driving() { return driving; }, custs, locals, enterVehicle, exitVehicle, talk, drv, renderer, composer, bloomPass, get yaw() { return yaw; }, set yaw(v: number) { yaw = v; }, set pitch(v: number) { pitch = v; } };
+(window as unknown as { __pm: unknown }).__pm = { sim: sim.debug, charCreator: charCreator.debug, hero, get bbq() { return bbqState; }, get aptPinOpen() { return aptPinOpen; }, openAptPin, pressAptPin,  audio, ambience,  catQ, VET,  life,  get ms() { return ms; }, startMission, missionFor, callBoss, crash, callPolice, npcs, get police() { return police; }, get tutOpen() { return tutOpen; }, setClock: (c: number | null) => { clockOverride = c; dayT = 0; }, resetCd: () => { crashCd = 0; }, addXp, spawnKid, get kid() { return kid; }, traffic, scene, get zone() { return zone; }, get fading() { return fading; }, passDoor, DOORS, nearDoor, world, players, peers, get me() { return me; }, P, vehicles, get driving() { return driving; }, custs, locals, enterVehicle, exitVehicle, talk, drv, renderer, composer, bloomPass, get yaw() { return yaw; }, set yaw(v: number) { yaw = v; }, set pitch(v: number) { pitch = v; } };

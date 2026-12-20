@@ -73,6 +73,20 @@ export const CUST_PERIOD = 100000, CUST_LIFE = 200000;
 // Müşterinin çıkabileceği yerler (market içi ve önü)
 export const CUST_SPOTS: [number, number][] = [[7.5, 7.2], [-9.6, 4], [-4, 2.6], [0, 3.6], [4.6, 2.6], [-1.5, 12.2], [3, 12.4], [-7, -7.4]];
 function hash(n: number) { let h = (n * 2654435761) >>> 0; h ^= h >>> 15; h = Math.imul(h, 2246822519) >>> 0; h ^= h >>> 13; return h >>> 0; }
-export function custOf(k: number) { const h = hash(k); return { k, sc: SCENARIOS[h % SCENARIOS.length], spot: CUST_SPOTS[(h >>> 8) % CUST_SPOTS.length], shirt: ['#e76f51', '#457b9d', '#8338ec', '#2a9d8f', '#f4a261'][(h >>> 4) % 5], name: ['Ayşe Teyze', 'Mehmet Amca', 'Fatma Hanım', 'Ali Bey', 'Zeynep Abla', 'Hasan Amca'][(h >>> 12) % 6] }; }
+const CUST_PEOPLE: { name: string; gender: 'male' | 'female'; variant: number }[] = [
+  { name: 'Ayşe Teyze', gender: 'female', variant: 7 },
+  { name: 'Mehmet Amca', gender: 'male', variant: 0 },
+  { name: 'Fatma Hanım', gender: 'female', variant: 8 },
+  { name: 'Ali Bey', gender: 'male', variant: 1 },
+  { name: 'Zeynep Abla', gender: 'female', variant: 9 },
+  { name: 'Hasan Amca', gender: 'male', variant: 2 },
+  { name: 'Elif Hanım', gender: 'female', variant: 10 },
+  { name: 'Mustafa Bey', gender: 'male', variant: 3 },
+];
+export function custOf(k: number) {
+  const h = hash(k);
+  const who = CUST_PEOPLE[(h >>> 12) % CUST_PEOPLE.length];
+  return { k, sc: SCENARIOS[h % SCENARIOS.length], spot: CUST_SPOTS[(h >>> 8) % CUST_SPOTS.length], shirt: ['#e76f51', '#457b9d', '#8338ec', '#2a9d8f', '#f4a261'][(h >>> 4) % 5], name: who.name, gender: who.gender, variant: who.variant };
+}
 export function activeSlots(now = Date.now()) { const out: number[] = []; const k = Math.floor(now / CUST_PERIOD); for (let i = k - 1; i <= k; i++) if (now - i * CUST_PERIOD < CUST_LIFE) out.push(i); return out; }
 export function scoreToPoints(total: number) { return total >= 6 ? 80 : total === 5 ? 60 : total === 4 ? 40 : total === 3 ? 25 : total === 2 ? 10 : total === 1 ? 5 : -10; }

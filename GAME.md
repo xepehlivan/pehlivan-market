@@ -178,3 +178,13 @@ Apartman kapısı duvardan yaklaşık 2,86 m açıktaydı: v2'deki gibi `bb.max.
 - **Modüller:** src/charConfig.ts (türler, varyant grupları, localStorage pm_char_v1) ve src/charCreator.ts (canlı dönen 3B önizlemeli modal; kapanınca WebGLRenderer ve Avatar tamamen dispose edilir).
 - **Seçenekler:** Cinsiyet (Erkek: 8 Kenney varyantı 0–6 + 13 İşçi; Kadın: 6 Kenney varyantı 7–12), Üst Kıyafet Rengi (10 renk), Alt/Pantolon Rengi (10 renk), Aksesuar (Yok, Şapka, Güneş Gözlüğü, Sırt Çantası, Market Önlüğü, Kral Tacı), Boy (Normal 1.0x / Çocuk (Selim) 0.82x) ve Rastgele düğmesi.
 - **Giriş Noktaları & Eşzamanlama:** Giriş ekranında "Karakterini Oluştur" düğmesi + oyun içi üst HUD'da "🎨 Karakter" düğmesi. Oyuncu bazlı localStorage kaydı ve Supabase PresenceMeta.char üzerinden çok oyunculu canlı senkronizasyon.
+
+## Telefon Testi Düzeltmeleri — 8 Madde (MO-26)
+1. **Her zaman gündüz (Gece modu kapalı):** world.setTime() sabit aydınlık gündüz (day=1, night=0, dusk=0) olarak kilitlendi.
+2. **Apartman duvar & merdiven çakışmaları giderildi:** Merdiven çekirdeği yan duvarları ile daire koridor duvarları ayrıştırıldı, üst üste binen kat tavan plakları temizlendi, 4. kat teras zemini merdiven boşluğu etrafından bölündü.
+3. **Apartmanda depo/market içi görünmez:** syncZoneVis() ile in / out / apt / depo görünürlükleri kesinlikle birbirini dışlayacak şekilde kilitlendi.
+4. **4. kat teras çıkış kapısı netleştirildi:** Merdiven sahanlığından terasa açılan 2.8m koyu çerçeveli kapı, açık cam kanat, parlak sarı eşik paspası ve yüksek kontrastlı "🔥 TERAS & MANGAL ÇIKIŞI →" tabelası eklendi.
+5. **Apartman şifresi (493) sıkılaştırıldı:** enterApt() yalnız doğru 493 doğrulamasıyla açılır, yanlış 3 haneli kod anında reddedilir, dış mekânda katı bina çarpışma kutusu (outBuildingCol) ile duvardan sızma engellendi.
+6. **Market kapatılınca müşteriler çıkar:** Mağaza KAPALI yapıldığında (veya 21:00'da) içerideki tüm müşteriler anında çıkışa yönlendirilir, eski sabit iç NPC'ler kaldırıldı.
+7. **Cinsiyet–isim uyumu:** Tüm yerel NPC'ler, customers.ts ve sim.ts müşterileri kesin olarak erkek/kadın Türkçe isim ve uyumlu Kenney varyantıyla eşleştirildi.
+8. **Sokak kalabalığı azaltıldı:** life.ts yaya hedefi 100 → 26'ya düşürüldü.

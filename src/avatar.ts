@@ -72,7 +72,10 @@ export class Avatar {
   /** GLB karakter modeli geldiyse prosedürel gövdeyi gizle, modeli ekle (yüklenemezse prosedürel kalır; ona da el/ayak eklenir) */
   private useModel() {
     if (this.ch) return;
-    const o = this.o; const v = this.customCfg ? this.customCfg.variant : (o.variant ?? (o.apron !== false && !o.name ? 13 : hashStr(o.name ?? String(Math.random())) % 13));
+    const o = this.o;
+    const isFemName = !!o.name && /(Teyze|Hanım|Abla|Ayşe|Fatma|Zeynep|Elif|Merve|Selin|Defne|Büşra|Esra|Gamze|Melis|Ceren|Naz|Seda|Sibel|Yasemin|Hande|İrem)/i.test(o.name);
+    const autoV = o.apron !== false && !o.name ? 13 : (isFemName ? 7 + (hashStr(o.name ?? 'f') % 6) : (hashStr(o.name ?? String(Math.random())) % 7));
+    const v = this.customCfg ? this.customCfg.variant : (o.variant ?? autoV);
     const ch = makeChar(v, this.customCfg ? false : o.apron !== false); if (!ch) return;
     this.ch = ch;
     if (o.kid) ch.root.scale.multiplyScalar(.66);

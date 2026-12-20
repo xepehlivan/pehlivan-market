@@ -92,6 +92,7 @@ export class World {
   aptGroup = new THREE.Group();
   private aptStairF = 0;
   private rightWallCol: AABB = { minX: 13.85, maxX: 14.15, minZ: -10, maxZ: 10 };
+  private outBuildingCol: AABB = { minX: -14.15, maxX: 10.18, minZ: -10.15, maxZ: 10.15 };
   private bbqEmberMat: THREE.MeshStandardMaterial | null = null;
   private bbqMeatGroup = new THREE.Group();
   private bbqSmoke: { m: THREE.Mesh; phase: number; ox: number; oz: number }[] = [];
@@ -178,8 +179,10 @@ export class World {
   private syncRightWallCollider() {
     if (!this.facadeInside && this.facadeLoaded) {
       this.rightWallCol.minX = 9.8; this.rightWallCol.maxX = 10.12;
+      this.outBuildingCol.minX = -14.15; this.outBuildingCol.maxX = 10.18; this.outBuildingCol.minZ = -10.15; this.outBuildingCol.maxZ = 10.15;
     } else {
       this.rightWallCol.minX = 13.85; this.rightWallCol.maxX = 14.15;
+      this.outBuildingCol.minX = 9999; this.outBuildingCol.maxX = 9999; this.outBuildingCol.minZ = 9999; this.outBuildingCol.maxZ = 9999;
     }
   }
   /** içerideyken prosedürel ön cephe duvarları görünür kalır (içeriden dışarısı görünmesin) */
@@ -187,7 +190,7 @@ export class World {
     if (inside === this.facadeInside) return;
     this.facadeInside = inside;
     if (this.facadeLoaded) for (const o of this.facadeHide) o.visible = inside;
-    this.interiorGroup.visible = inside || !this.facadeLoaded;
+    this.interiorGroup.visible = (inside || !this.facadeLoaded) && !this.aptGroup.visible && !this.depoGroup.visible;
     this.syncRightWallCollider();
   }
   private aptDoorGroup = new THREE.Group();
@@ -386,7 +389,8 @@ export class World {
     // 4. kat merdiven kulesi çatısı (kiremit)
     SB(4.8, .22, 10.8, '#9b4733', 0, H * 4 + 3.25, -2.8);
     // Merdiven yan koridor duvarları (z: -8..2)
-    for (const sx of [-2.2, 2.2]) SB(.18, coreH, 10.2, wallC, sx, coreH / 2, -2.9);
+    SB(.18, H * 4, 9.8, wallC, -2.2, H * 2, -3.0); // sol merdiven duvarı 4. katta teras kapısına açılır
+    SB(.18, coreH, 9.8, wallC, 2.2, coreH / 2, -3.0);
     // Zemin sol şerit korkuluğu (bodrum yok) & 4. kat sağ şerit korkuluğu (5. kat yok)
     SB(2.0, 1.05, .08, railC, -1.1, .52, 2.0);
     SB(2.0, 1.05, .08, railC, 1.1, H * 4 + .52, 2.0);
@@ -399,7 +403,7 @@ export class World {
       this.box(w, h, d, c, x, y, z, { parent: fg0, cast: false });
     const lobFl = new THREE.Mesh(new THREE.BoxGeometry(4.4, .14, 5.6), marbleM);
     lobFl.position.set(0, -.07, 4.8); lobFl.receiveShadow = true; fg0.add(lobFl);
-    B0(4.6, .16, 5.8, '#ede8de', 0, H - .08, 4.8); // tavan
+    // MO-26: üst kat zemini tavan işlevi görür (çakışan plak yok)
     B0(.18, H, 5.6, wallC, -2.2, H / 2, 4.8); // sol duvar
     B0(.18, H, 5.6, wallC, 2.2, H / 2, 4.8); // sağ duvar (çıkış kapısı burada)
     B0(4.4, .9, .18, wallC, 0, .45, 7.6); B0(4.4, .7, .18, wallC, 0, H - .35, 7.6); // ön pencere bandı
@@ -497,7 +501,7 @@ export class World {
       const fg = new THREE.Group();
       const fl = new THREE.Mesh(new THREE.BoxGeometry(4.4, .14, 5.6), marbleM);
       fl.position.set(0, y0 - .07, 4.8); fl.receiveShadow = true; fg.add(fl);
-      this.box(4.6, .16, 5.8, '#ede8de', 0, y0 + H - .08, 4.8, { parent: fg, cast: false });
+      // MO-26: çakışan tavan plağı kaldırıldı (üst kat zemini kullanır)
       this.box(4.4, .95, .18, wallC, 0, y0 + .475, 7.6, { parent: fg, cast: false });
       this.box(4.4, .75, .18, wallC, 0, y0 + H - .375, 7.6, { parent: fg, cast: false });
       this.box(.5, .08, .5, '#fff8dc', 0, y0 + H - .18, 4.8, { parent: fg, cast: false });
@@ -516,9 +520,19 @@ export class World {
     const f4 = new THREE.Group();
     // Sağ yarı: Daire 7 · Çatı Katı
     buildAptRoom(f4, y4, 1, 7, true);
-    // Sol yarı + ön geçit: Açık hava terası (y = 14.4)
-    const terFl = new THREE.Mesh(new THREE.BoxGeometry(12.2, .16, 15.6), tileM);
-    terFl.position.set(-3.9, y4 - .08, -.2); terFl.receiveShadow = true; f4.add(terFl);
+    // Sol yarı (açık teras) + ön sahanlık: merdiven boşluğu (x=-2.2..2.2, z=-8..2) tamamen açık!
+    const terFlL = new THREE.Mesh(new THREE.BoxGeometry(7.8, .16, 15.6), tileM);
+    terFlL.position.set(-6.1, y4 - .08, -.2); terFlL.receiveShadow = true; f4.add(terFlL);
+    const terFlF = new THREE.Mesh(new THREE.BoxGeometry(4.4, .16, 5.6), marbleM);
+    terFlF.position.set(0, y4 - .08, 4.8); terFlF.receiveShadow = true; f4.add(terFlF);
+    // 4. kat merdiven sahanlığından açık terasa net çıkış kapısı (x=-2.2, z=3.4..6.2)
+    this.box(.22, 2.55, .18, '#1e293b', -2.2, y4 + 1.275, 3.35, { parent: f4, cast: false });
+    this.box(.22, 2.55, .18, '#1e293b', -2.2, y4 + 1.275, 6.25, { parent: f4, cast: false });
+    this.box(.26, .24, 3.1, '#1e293b', -2.2, y4 + 2.62, 4.8, { parent: f4, cast: false });
+    this.box(.85, .025, 2.6, '#facc15', -2.2, y4 + .015, 4.8, { parent: f4, cast: false });
+    const openDoorGlass = new THREE.Mesh(new THREE.BoxGeometry(1.15, 2.35, .06), winGlassM);
+    openDoorGlass.position.set(-2.78, y4 + 1.18, 3.48); f4.add(openDoorGlass);
+    this.box(1.18, .08, .08, '#1e293b', -2.78, y4 + 2.36, 3.48, { parent: f4, cast: false });
     // Teras parapet duvarı + demir korkuluk (sol x=-10, arka z=-8, ön z=7.6)
     const paraM = mat('#dad4c8', { roughness: .85 });
     const railM = mat(railC, { roughness: .45, metalness: .6 });
@@ -600,10 +614,10 @@ export class World {
     bbqSign.position.set(bx, 1.68, bz - .42); tg.add(bbqSign);
     f4.add(tg);
     this.mergeStaticInto(f4);
-    const f4Sign = signPlane('4. KAT · ÇATI KATI', 1.75, .3, '#1e3a5f', '#ffcf1f');
+    const f4Sign = signPlane('4. KAT · ⬅️ TERAS & MANGAL', 2.25, .36, '#1e3a5f', '#ffcf1f');
     f4Sign.position.set(0, y4 + 2.65, 2.15); f4.add(f4Sign);
-    const terSign = signPlane('🔥 TERAS · MANGAL', 1.7, .3, '#b91c1c', '#ffffff');
-    terSign.position.set(-2.2, y4 + 2.65, 4.6); terSign.rotation.y = Math.PI / 2; f4.add(terSign);
+    const terSign = signPlane('🔥 TERAS & MANGAL ÇIKIŞI →', 2.45, .44, '#b91c1c', '#ffffff');
+    terSign.position.set(-2.04, y4 + 2.92, 4.8); terSign.rotation.y = Math.PI / 2; f4.add(terSign);
     root.add(f4);
     this.scene.add(root);
   }
@@ -1113,16 +1127,14 @@ export class World {
   };
   /** 0..1 gün döngüsü (herkeste aynı). Döner: gündüzlük 0..1 */
   night = 0;
-  setTime(c: number) {
-    const ang = c * Math.PI * 2;
-    const e = Math.sin(ang) * .9 + .45;
-    const day = Math.max(0, Math.min(1, e * 2));
-    const dusk = Math.max(0, 1 - Math.abs(e - .12) * 4.5);
-    this.night = 1 - day;
+  setTime(_c: number) {
+    // MO-26: Gece modu kapalı — her zaman aydınlık, ferah gündüz
+    const day = 1;
+    const dusk = 0;
+    this.night = 0;
 
-    // Güneş gökyüzünde yumuşak bir yay çizer (gölgeler altın saatte uzar!)
-    const elev = Math.max(0.12, Math.sin(ang) * 0.72 + 0.32);
-    const azim = Math.cos(ang) * 0.85;
+    const elev = 0.72;
+    const azim = 0.42;
     this.sunDir.set(azim, elev, 0.42).normalize();
 
     const L = (a: string, b: string, k: number) => new THREE.Color(a).lerp(new THREE.Color(b), k);
@@ -1198,7 +1210,7 @@ export class World {
     W(24, T, -2, -10); W(1, T, 13.5, -10); W(T, 20, -14, 0);
     // sağ yan duvar (x=14): görünmez bırakıldı — Meshy modelinin sağ yanı açık, duvar önünü kapatan düz gri bir levha gibi duruyordu.
     // Çarpışma kalır; içeri geçiş sağ arka kapı tetikleyicisiyle olur.
-    this.colliders.push(this.rightWallCol);
+    this.colliders.push(this.rightWallCol, this.outBuildingCol);
     // yükleme rampası kepengi (x 10..13)
     const dock = this.box(3, 3.2, .12, mat('#9aa3ab', { metalness: .4, roughness: .45 }), 11.5, 1.6, -10);
     this.box(3, 1, T, wall, 11.5, 3.7, -10, { block: true });
